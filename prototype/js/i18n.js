@@ -1,0 +1,51 @@
+/* UI strings. English text is the key; Malayalam falls back to English when missing. */
+(function (root) {
+  'use strict';
+  const ML = {
+    'Home': 'ഹോം', 'Sites': 'സൈറ്റുകൾ', 'Reports': 'റിപ്പോർട്ടുകൾ', 'More': 'കൂടുതൽ',
+    'Hello': 'നമസ്കാരം', 'Manage your construction business': 'നിങ്ങളുടെ നിർമ്മാണ ബിസിനസ് നിയന്ത്രിക്കുക',
+    'Total Budget': 'ആകെ ബജറ്റ്', 'Total Spent': 'ആകെ ചെലവ്', 'Available': 'ലഭ്യമായ തുക', 'Progress': 'പുരോഗതി',
+    'Quick Actions': 'ദ്രുത പ്രവർത്തനങ്ങൾ', 'View All': 'എല്ലാം കാണുക', 'Add Material': 'സാമഗ്രി ചേർക്കുക',
+    'Add Expense': 'ചെലവ് ചേർക്കുക', 'Receive Funds': 'ഫണ്ട് സ്വീകരിക്കുക', 'View Reports': 'റിപ്പോർട്ടുകൾ കാണുക',
+    'Mark Attendance': 'ഹാജർ രേഖപ്പെടുത്തുക', 'Pay Supplier': 'വിതരണക്കാരന് പണം നൽകുക', 'Pay Worker': 'തൊഴിലാളിക്ക് പണം നൽകുക',
+    'Recent Activity': 'സമീപകാല പ്രവർത്തനങ്ങൾ', 'Today': 'ഇന്ന്', 'Complete': 'പൂർത്തിയായി',
+    'Project Details': 'പ്രോജക്റ്റ് വിവരങ്ങൾ', 'Active': 'സജീവം', 'Completed': 'പൂർത്തിയായി', 'All': 'എല്ലാം',
+    'Project Progress': 'പ്രോജക്റ്റ് പുരോഗതി', 'Start': 'ആരംഭം', 'Expected': 'പ്രതീക്ഷിക്കുന്നത്', 'Completed on': 'പൂർത്തിയായത്',
+    'Budget': 'ബജറ്റ്', 'Spent': 'ചെലവായത്', 'Overview': 'അവലോകനം', 'Materials': 'സാമഗ്രികൾ', 'Expenses': 'ചെലവുകൾ',
+    'Funds': 'ഫണ്ടുകൾ', 'Labour': 'തൊഴിൽ', 'Profit & Loss': 'ലാഭ-നഷ്ടം', 'View Full Details': 'മുഴുവൻ വിവരങ്ങൾ കാണുക',
+    'Add Material Receipt': 'സാമഗ്രി രസീത് ചേർക്കുക', 'Search': 'തിരയുക', 'Cement': 'സിമന്റ്', 'Sand': 'മണൽ', 'Steel': 'കമ്പി',
+    'Bricks': 'ഇഷ്ടിക', 'Metal': 'മെറ്റൽ', 'Tiles': 'ടൈൽസ്', 'Wood': 'തടി',
+    'Financial Overview': 'സാമ്പത്തിക അവലോകനം', 'This Month': 'ഈ മാസം', 'This Year': 'ഈ വർഷം', 'Custom': 'ഇഷ്ടാനുസൃതം',
+    'Total Received': 'ആകെ ലഭിച്ചത്', 'Total Paid': 'ആകെ നൽകിയത്', 'Net Cash Flow': 'അറ്റ പണമൊഴുക്ക്',
+    'Fund Utilization': 'ഫണ്ട് വിനിയോഗം', 'Total Funds': 'ആകെ ഫണ്ട്', 'Expense Allocation': 'ചെലവ് വിഹിതം',
+    'Allocation Updated Successfully': 'വിഹിതം വിജയകരമായി പുതുക്കി', 'Workers': 'തൊഴിലാളികൾ', 'Total': 'ആകെ',
+    'Present': 'ഹാജർ', 'Absent': 'ഹാജരില്ല', 'Half day': 'പകുതി ദിവസം', 'Not marked': 'രേഖപ്പെടുത്തിയില്ല',
+    'Daily Wage': 'ദിവസക്കൂലി', 'Site-wise': 'സൈറ്റ് തിരിച്ച്', 'Final Project Profit & Loss': 'അന്തിമ ലാഭ-നഷ്ട കണക്ക്',
+    'Total Income': 'ആകെ വരുമാനം', 'Total Expenses': 'ആകെ ചെലവുകൾ', 'Profit': 'ലാഭം', 'Loss': 'നഷ്ടം',
+    'Download Report': 'റിപ്പോർട്ട് ഡൗൺലോഡ് ചെയ്യുക', 'Suppliers': 'വിതരണക്കാർ', 'Contributors': 'നിക്ഷേപകർ',
+    'Settings': 'ക്രമീകരണങ്ങൾ', 'Notifications': 'അറിയിപ്പുകൾ', 'Language': 'ഭാഷ', 'Save': 'സേവ് ചെയ്യുക',
+    'Cancel': 'റദ്ദാക്കുക', 'Date': 'തീയതി', 'Amount': 'തുക', 'Quantity': 'അളവ്', 'Rate': 'നിരക്ക്', 'Site': 'സൈറ്റ്',
+    'Supplier': 'വിതരണക്കാരൻ', 'Material': 'സാമഗ്രി', 'Outstanding': 'കുടിശ്ശിക', 'Paid': 'നൽകിയത്', 'Received': 'ലഭിച്ചത്',
+    'Used': 'ഉപയോഗിച്ചത്', 'Balance': 'ബാക്കി', 'Category': 'വിഭാഗം', 'Description': 'വിവരണം', 'Payment mode': 'പണമടയ്ക്കൽ രീതി',
+    'Paid by': 'പണം നൽകിയത്', 'Whose funds': 'ആരുടെ ഫണ്ട്', 'Investment': 'നിക്ഷേപം', 'Revenue': 'വരുമാനം',
+    'Person': 'വ്യക്തി', 'Worker': 'തൊഴിലാളി', 'Wages': 'കൂലി', 'Advance': 'അഡ്വാൻസ്', 'Salary': 'ശമ്പളം',
+    'Earned': 'സമ്പാദിച്ചത്', 'Advance balance': 'അഡ്വാൻസ് ബാക്കി', 'Wages due': 'നൽകാനുള്ള കൂലി',
+    'Work offline': 'ഓഫ്‌ലൈനായി പ്രവർത്തിക്കുക', 'Sync now': 'ഇപ്പോൾ സിങ്ക് ചെയ്യുക', 'Pending sync': 'സിങ്ക് ബാക്കി',
+    'All synced': 'എല്ലാം സിങ്ക് ചെയ്തു', 'Offline': 'ഓഫ്‌ലൈൻ', 'Budget vs Actual': 'ബജറ്റും യഥാർത്ഥ ചെലവും',
+    'Getting Started...': 'ആരംഭിക്കുന്നു...', 'Enter your PIN': 'നിങ്ങളുടെ PIN നൽകുക', 'Unlock': 'തുറക്കുക',
+    'Add Site': 'സൈറ്റ് ചേർക്കുക', 'Add Worker': 'തൊഴിലാളിയെ ചേർക്കുക', 'Add Supplier': 'വിതരണക്കാരനെ ചേർക്കുക',
+    'Add Person': 'വ്യക്തിയെ ചേർക്കുക', 'Transportation': 'ഗതാഗതം', 'Equipment Rental': 'ഉപകരണ വാടക',
+    'Miscellaneous': 'മറ്റുള്ളവ', 'Mark all present': 'എല്ലാവരും ഹാജർ', 'Attach bill': 'ബിൽ ചേർക്കുക',
+    'Final project cost': 'അന്തിമ പ്രോജക്റ്റ് ചെലവ്', 'Cost to date': 'ഇതുവരെയുള്ള ചെലവ്', 'Projected final cost': 'പ്രതീക്ഷിക്കുന്ന അന്തിമ ചെലവ്',
+    'Over budget': 'ബജറ്റ് കവിഞ്ഞു', 'Within budget': 'ബജറ്റിനുള്ളിൽ', 'Lock app': 'ആപ്പ് ലോക്ക് ചെയ്യുക',
+    'Reset demo data': 'ഡെമോ ഡാറ്റ പുനഃസജ്ജമാക്കുക', 'Install app': 'ആപ്പ് ഇൻസ്റ്റാൾ ചെയ്യുക',
+    'Smart Construction Management at': 'സ്മാർട്ട് നിർമ്മാണ മാനേജ്മെന്റ്', 'Your Fingertips': 'നിങ്ങളുടെ വിരൽത്തുമ്പിൽ',
+    'Build': 'നിർമ്മിക്കുക', 'Track': 'ട്രാക്ക് ചെയ്യുക', 'Grow': 'വളരുക',
+  };
+  let lang = 'en';
+  root.I18N = {
+    t: (s) => (lang === 'ml' && ML[s]) || s,
+    setLang: (l) => { lang = l; document.documentElement.lang = l === 'ml' ? 'ml' : 'en'; },
+    getLang: () => lang,
+  };
+})(window);

@@ -1,0 +1,24 @@
+{
+  "name": "ConstructFlow – Construction Site Management",
+  "short_name": "ConstructFlow",
+  "description": "Manage construction sites, materials, suppliers, workers, funds and project profit from one app.",
+  "start_url": "./index.html#/splash",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0A1A44",
+  "theme_color": "#0A1A44",
+  "lang": "en-IN",
+  "categories": ["business", "productivity", "finance"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ],
+  "shortcuts": [
+    { "name": "Add material receipt", "url": "./index.html#/new/material", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Mark attendance", "url": "./index.html#/attendance", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Add expense", "url": "./index.html#/new/expense", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}
