@@ -1,5 +1,5 @@
 /* ConstructFlow service worker: app shell cached so the app opens with no signal. */
-const VERSION = 'cf-proto-v21';
+const VERSION = 'cf-proto-v22';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/data.js', './js/i18n.js', './js/gfx.js', './js/xlsx.js', './js/docs.js', './js/app.js',

@@ -216,7 +216,7 @@
         if (s.over) out.push({ icon: 'alert', tone: 'red', title: `${p.name} is over budget`, body: `Cost to date ${inrK(s.cost)} against a budget of ${inrK(p.budget)} (over by ${inr(-s.remaining)}).`, go: `#/site/${p.id}/budget` });
         else if (s.used >= 90) out.push({ icon: 'alert', tone: 'orange', title: `${p.name} has used ${s.used}% of its budget`, body: `Cost to date ${inrK(s.cost)} against a budget of ${inrK(p.budget)}. ${inr(s.remaining)} left.`, go: `#/site/${p.id}/budget` });
         const marked = byP('attendance', p.id).some((a) => a.date === TODAY);
-        if (!marked && crewOn(p.id, TODAY).length) out.push({ icon: 'clock', tone: 'orange', title: `Attendance not marked – ${p.name}`, body: `${crewOn(p.id, TODAY).length} workers are assigned to this site today.`, go: `#/attendance?site=${p.id}` });
+        if (!marked && crewOn(p.id, TODAY).length) out.push({ icon: 'clock', tone: 'orange', title: `Attendance not marked – ${p.name}`, body: `${crewOn(p.id, TODAY).length} workers are assigned to this site today.`, go: `#/wages?site=${p.id}` });
         if (s.available < 150000) out.push({ icon: 'wallet', tone: 'orange', title: `Low funds – ${p.name}`, body: `Only ${inr(s.available)} available for this site.`, go: `#/site/${p.id}/funds` });
       }
       const dues = db.suppliers.map((sp) => ({ sp, due: sum(db.projects, (p) => supplierStats(sp.id, p.id).due) })).filter((x) => x.due > 50000).sort((a, b) => b.due - a.due);
@@ -727,7 +727,7 @@
         <div class="ws o"><span class="ws-ic orange">${icon('clock', 22)}</span><b>${absent + nm}</b><small>${t('Absent')}${nm ? ` / ${t('Not marked')}` : ''}</small></div></div>
       <label class="search">${icon('search', 18)}<input type="search" data-bind="workersQuery" value="${esc(ui.workersQuery)}" placeholder="Search workers" aria-label="Search workers"></label>
       <div class="card list">${list.map((w, i) => `<button class="li" data-go="#/worker/${w.id}">${wface(w, 46)}<span class="li-main"><b>${esc(w.name)}</b><span>${t('Daily Wage')}: ${inr(w.wage)}</span><span class="li-meta">${esc(w.trade)} · ${currentSite(w.id) ? esc(proj(currentSite(w.id)).name) : 'Not assigned'}${pendingTag(w.id)}</span></span>${currentSite(w.id) ? statusPill(statuses[i]) : ''}</button>`).join('') || empty('No workers found.', 'users')}</div>
-      <div class="sticky-cta"><button class="btn primary block" data-go="#/attendance${site ? '?site=' + site : ''}">${t('Mark Attendance')}</button></div></div>`,
+      ${site ? `<div class="sticky-cta"><button class="btn primary block" data-go="#/wages?site=${site}">${icon('users', 18)} ${t('Wages')} – ${esc(proj(site).name)}</button></div>` : ''}</div>`,
     };
   }
   function vWorker(id) {
@@ -1154,17 +1154,6 @@
     return formShell(t('Add Person'), 'person', `${field('Name', inp('name', 'text', '', 'required'))}${field('Role', sel('role', [['Partner', 'Partner (lends money)'], ['Client', 'Client'], ['Other', 'Other']], 'Partner'))}
       <div class="two">${field('Phone', inp('phone', 'tel', '', 'inputmode="tel"'))}${field('Place', inp('place', 'text', ''))}</div>`);
   }
-  function fAttendance(q) {
-    const pid = q.site || ui.attSite || activeProjects()[0].id; const date = q.date || TODAY;
-    const crew = crewOn(pid, date);
-    fstate = { kind: 'attendance', pid, date, marks: Object.fromEntries(crew.map((w) => { const a = attOn(w.id, pid, date); return [w.id, a ? a.status : '']; })) };
-    return formShell(t('Mark Attendance'), 'attendance', `
-      <div class="two">${field(t('Site'), sel('pid', siteOptions(false, true), pid, 'data-act-change="att-reload"'))}${field(t('Date'), inp('date', 'date', date, `max="${TODAY}" data-act-change="att-reload"`))}</div>
-      <div class="row between"><span class="muted small" data-out="attsum"></span><button type="button" class="mini-btn" data-act="att-all">${icon('check', 14)} ${t('Mark all present')}</button></div>
-      <div class="card list att-list">${crew.map((w) => `<div class="li static att-row" data-w="${w.id}">${wface(w, 40)}<span class="li-main"><b>${esc(w.name)}</b><span>${esc(w.trade)} · ${inr(w.wage)}</span></span>
-        <span class="tri" role="group" aria-label="Attendance for ${esc(w.name)}">${[['present', 'P', t('Present')], ['half', '½', t('Half day')], ['absent', 'A', t('Absent')]].map(([v, l, full]) => `<button type="button" class="t-${v}${fstate.marks[w.id] === v ? ' on' : ''}" data-act="att-mark" data-w="${w.id}" data-v="${v}" aria-pressed="${fstate.marks[w.id] === v}" aria-label="${full}">${l}</button>`).join('')}</span></div>`).join('') || empty('No crew assigned to this site on that date.', 'users')}</div>
-      <p class="muted small">Wages are worked out from each worker's daily rate: full day, half day or absent.</p>`, t('Save'));
-  }
   // Site → Wages: every worker on the site for one day, marked Present / Half Day / Absent, with the pay for each
   function fWages(q) {
     const p = proj(q.site) || activeProjects()[0]; if (!p) return vNotFound();
@@ -1193,11 +1182,8 @@
     const tot = document.querySelector('[data-out="wagesum"]');
     if (tot) tot.textContent = inr(sum(Object.entries(fstate.marks), ([w, v]) => (v === 'present' ? worker(w).wage : v === 'half' ? worker(w).wage / 2 : 0)));
     const el = document.querySelector('[data-out="attsum"]'); if (!el) return;
-    if (document.querySelector('.wg-list')) { const m = Object.values(fstate.marks); const c = (v) => m.filter((x) => x === v).length; const nm = c('');
-      el.textContent = `${c('present')} ${t('Present')} · ${c('half')} ${t('Half Day')} · ${c('absent')} ${t('Absent')}${nm ? ` · ${nm} ${t('Not marked')}` : ''}`; return; }
-    const marks = Object.entries(fstate.marks); const p = marks.filter(([, v]) => v === 'present').length; const h = marks.filter(([, v]) => v === 'half').length;
-    const wages = sum(marks, ([w, v]) => (v === 'present' ? worker(w).wage : v === 'half' ? worker(w).wage / 2 : 0));
-    el.textContent = `${p} present · ${h} half · ${marks.filter(([, v]) => v === 'absent').length} absent · wages ${inr(wages)}`;
+    const m = Object.values(fstate.marks); const c = (v) => m.filter((x) => x === v).length; const nm = c('');
+    el.textContent = `${c('present')} ${t('Present')} · ${c('half')} ${t('Half Day')} · ${c('absent')} ${t('Absent')}${nm ? ` · ${nm} ${t('Not marked')}` : ''}`;
   }
 
   // form behaviour: live updates
@@ -1496,7 +1482,7 @@
     fab: () => openSheet(`<div class="qa qa-sheet">
       <button data-go="#/new/site"><span class="qa-ic navy">${icon('sites', 24)}</span>${t('Add Site')}</button><button data-go="#/new/receipt"><span class="qa-ic green">${icon('rupee', 24)}</span>${t('Receive Funds')}</button>
       <button data-go="#/new/expense"><span class="qa-ic blue">${icon('receipt', 24)}</span>${t('Add Expense')}</button><button data-go="#/new/material"><span class="qa-ic orange">${icon('cart', 24)}</span>${t('Add Material')}</button>
-      <button data-go="#/attendance"><span class="qa-ic purple">${icon('hardhat', 24)}</span>${t('Mark Attendance')}</button><button data-go="#/new/supplier-payment"><span class="qa-ic green">${icon('truck', 24)}</span>${t('Pay Supplier')}</button>
+      <button data-go="#/new/supplier-payment"><span class="qa-ic green">${icon('truck', 24)}</span>${t('Pay Supplier')}</button>
       <button data-go="#/new/worker-payment"><span class="qa-ic orange">${icon('users', 24)}</span>${t('Pay Worker')}</button><button data-go="#/reports"><span class="qa-ic purple">${icon('reports', 24)}</span>${t('View Reports')}</button></div>`, { title: t('Quick Actions') }),
     'close-sheet': () => closeSheet(),
     'funds-tab': (el) => { ui.fundsTabPid = el.dataset.pid; ui.fundsTab = el.dataset.v; render({ keepScroll: true }); },
@@ -1583,7 +1569,6 @@
     'open-report': (el) => { ui.reportTab = el.dataset.tab; if (el.dataset.tab === 'pnl') ui.pnlSite = el.dataset.site; else ui.reportSite = el.dataset.site; go('#/reports'); },
     'act-more': () => { ui.actLimit += 40; render({ keepScroll: true }); },
     'site-menu': (el) => { const id = el.dataset.id; openSheet(`<div class="card list flat"><button class="li" data-go="#/edit/site/${id}"><span class="li-ic tone-blue">${icon('edit', 20)}</span><span class="li-main"><b>Edit site & budget</b></span></button>
-      <button class="li" data-go="#/attendance?site=${id}"><span class="li-ic tone-purple">${icon('hardhat', 20)}</span><span class="li-main"><b>${t('Mark Attendance')}</b></span></button>
       <button class="li" data-act="export" data-r="site" data-site="${id}"><span class="li-ic tone-green">${icon('download', 20)}</span><span class="li-main"><b>Site financial report</b><span>Excel or PDF</span></span></button>
       <button class="li" data-act="export" data-r="pnl" data-site="${id}"><span class="li-ic tone-orange">${icon('trophy', 20)}</span><span class="li-main"><b>Profit & Loss statement</b><span>Excel or PDF</span></span></button></div>`, { title: proj(id).name }); },
     export: (el) => exportChooser(el.dataset.r, { site: el.dataset.site, id: el.dataset.id }),
@@ -1617,7 +1602,6 @@
   document.addEventListener('change', (e) => {
     const el = e.target;
     if (el.dataset.act && ACT[el.dataset.act]) return ACT[el.dataset.act](el, e);
-    if (el.dataset.actChange === 'att-reload') { const f = el.closest('form'); ui.attSite = f.pid.value; history.replaceState(null, '', `#/attendance?site=${f.pid.value}&date=${f.date.value}`); render(); return; }
     if (el.dataset.attach !== undefined) return handleAttach(el);
     if (el.dataset.wphoto !== undefined) return handleWorkerPhoto(el);
     if (el.dataset.actChange === 'wages-reload') { const f = el.closest('form'); if (el.value) replaceTo(`#/wages?site=${f.pid.value}&date=${el.value}`); return; }
@@ -1840,8 +1824,7 @@
       case 'payment': v = vPayment(r.parts[1]); break;
       case 'workers': v = vWorkers(); break;
       case 'worker': v = vWorker(r.parts[1]); break;
-      case 'attendance': v = fAttendance(r.q); break;
-      case 'wages': v = fWages(r.q); break;
+      case 'wages': case 'attendance': v = fWages(r.q); break;
       case 'suppliers': v = vSuppliers(); break;
       case 'supplier': v = vSupplier(r.parts[1]); break;
       case 'people': v = vPeople(); break;

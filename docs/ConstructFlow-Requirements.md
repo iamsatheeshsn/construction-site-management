@@ -6,7 +6,7 @@ Construction Site Management and Financial Tracking (Progressive Web App)
 |---|---|
 | Product | ConstructFlow – construction site management and financial tracking |
 | Document | Software requirements and functional specification |
-| Version | 1.3 – covers the working prototype including Changes 1–18 |
+| Version | 1.4 – covers the working prototype including Changes 1–19 |
 | Date | 11 December 2026 |
 | Live prototype | https://construction-site-management-two.vercel.app |
 | Source code | https://github.com/iamsatheeshsn/construction-site-management |
@@ -82,9 +82,9 @@ Requirement IDs are used for tracking during development and testing.
 
 - **FR-1.1** The app opens with a splash screen, then a 4-digit PIN lock screen. A fingerprint/face button is shown for devices that support it.
 - **FR-1.2** Bottom navigation with Home, Sites, + (quick add), Reports and More.
-- **FR-1.3** The + button opens a quick-add menu in this order: Add Site, Receive Funds, Add Expense, Add Material, Mark Attendance, Pay Supplier, Pay Worker, View Reports.
+- **FR-1.3** The + button opens a quick-add menu in this order: Add Site, Receive Funds, Add Expense, Add Material, Pay Supplier, Pay Worker, View Reports. There is no separate Mark Attendance menu: attendance and daily wages are done from each site's **Wages** screen (FR-10.9).
 - **FR-1.4** A notification bell shows alerts (see 3.16), with a count of unread alerts.
-- **FR-1.5** The More menu lists Materials, Financial overview, Fund utilization, Workers, Attendance, Suppliers, People (contributors), Activity log, Notifications and Settings.
+- **FR-1.5** The More menu lists Materials, Financial overview, Fund utilization, Workers, Suppliers, People (contributors), Activity log, Notifications and Settings.
 - **FR-1.6** Every saved entry shows a "Waiting to upload" tag until it is synced, then "Uploaded".
 - **FR-1.7 Dropdowns** use 14 px text. Tapping one opens the app's own list from the bottom of the screen (the current choice ticked, a search box for lists longer than eight items) instead of the phone's large built-in list. Keyboard users keep the normal dropdown.
 - **FR-1.8 Updates:** when a new version is published, an open app updates itself the next time it is opened or brought back to the screen. If the user is in the middle of a form, a "Tap to update" bar is shown instead, so nothing typed is lost.
@@ -187,7 +187,7 @@ Requirement IDs are used for tracking during development and testing.
 - **FR-10.5** The Members tab opens on today. The date can be changed with previous/next arrows or a calendar.
 - **FR-10.6** A summary shows the number present, absent and not marked, and the day's total wages. A "Mark all present" button marks everyone not yet marked.
 - **FR-10.7** Completed sites show attendance read-only.
-- **FR-10.8** The separate Mark Attendance form (from the + menu) marks a whole site at once and also supports half days.
+- **FR-10.8** There is no separate Mark Attendance form or menu. All attendance and daily wage entry is done on the site's Wages screen. On the Workers screen, choosing a site shows a "Wages – <site>" button that opens it, and old attendance links open it too.
 - **FR-10.9 Site Wages (daily attendance and pay).** Open a site → **Wages**. The screen shows:
   - the heading "Daily Wages – Site: <site name>", the attendance date (today by default; any day from the site's start to today, or to its completion date) and the number of workers;
   - one card per worker assigned to that site on that date (and only those), with the worker's photo, name, "Daily wage worker", trade and daily wage;
@@ -242,7 +242,7 @@ Requirement IDs are used for tracking during development and testing.
 The app raises these alerts automatically:
 
 - a site has used 90% or more of its budget, or its cost to date is above the budget;
-- attendance is not marked today for a site with workers assigned;
+- attendance is not marked today for a site with workers assigned (tapping it opens that site's Wages screen);
 - funds available for a site are below ₹1,50,000;
 - large amounts are due to a supplier;
 - wages due this week;
@@ -316,7 +316,7 @@ Tapping an alert opens the related screen.
 | Sites | All sites, Active and Completed |
 | Site – Overview, Documents, Materials, Expenses, Funds, Members, Budget, P&L | Everything about one site |
 | Add / Edit Site | Project, client, budget and documents |
-| Add Material, Add Expense, Receive Funds, Pay Supplier, Pay Worker, Mark Attendance | Quick-entry forms |
+| Add Material, Add Expense, Receive Funds, Pay Supplier, Pay Worker | Quick-entry forms |
 | Daily Wages (from a site) | Attendance and pay for every worker on the site for one day |
 | Add Supplier, Add Worker, Add Person, Add Client (popup), Add Category (popup) | Master records |
 | Materials | All material receipts |
@@ -363,6 +363,7 @@ It also includes the owner, three partners, four clients, 18 workers in eight tr
 | 16 | Dropdowns use smaller text and open the app's own list (with search for long lists) instead of the phone's large list |
 | 17 | + buttons to add a new expense category and a new material from their forms |
 | 18 | Site quick actions (Add Expense, Add Income, Add Material, Wages); site Wages screen with Present / Half Day / Absent and pay per worker; worker photos |
+| 19 | Mark Attendance menu and form removed; attendance and wages are done only from the site's Wages screen |
 
 ## 10. For the development phase
 
