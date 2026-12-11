@@ -42,7 +42,7 @@
 
   // ---------- master data ----------
   const people = [
-    { id: 'p1', name: 'Satheesh Kumar', role: 'Owner', phone: '94470 21583', place: 'Kollam' },
+    { id: 'p1', name: 'Shijesh', role: 'Owner', phone: '94470 21583', place: 'Kollam' },
     { id: 'p2', name: 'Ramesh Kumar', role: 'Partner', phone: '98950 47712', place: 'Kottiyam' },
     { id: 'p3', name: 'Suresh Nair', role: 'Partner', phone: '94963 18820', place: 'Chathannoor' },
     { id: 'p4', name: 'Thomas Varghese', role: 'Partner', phone: '97452 60391', place: 'Kundara' },

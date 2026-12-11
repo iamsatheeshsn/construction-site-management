@@ -6,7 +6,7 @@ Construction Site Management and Financial Tracking (Progressive Web App)
 |---|---|
 | Product | ConstructFlow – construction site management and financial tracking |
 | Document | Software requirements and functional specification |
-| Version | 1.4 – covers the working prototype including Changes 1–19 |
+| Version | 1.5 – covers the working prototype including Changes 1–20 |
 | Date | 11 December 2026 |
 | Live prototype | https://construction-site-management-two.vercel.app |
 | Source code | https://github.com/iamsatheeshsn/construction-site-management |
@@ -82,7 +82,7 @@ Requirement IDs are used for tracking during development and testing.
 
 - **FR-1.1** The app opens with a splash screen, then a 4-digit PIN lock screen. A fingerprint/face button is shown for devices that support it.
 - **FR-1.2** Bottom navigation with Home, Sites, + (quick add), Reports and More.
-- **FR-1.3** The + button opens a quick-add menu in this order: Add Site, Receive Funds, Add Expense, Add Material, Pay Supplier, Pay Worker, View Reports. There is no separate Mark Attendance menu: attendance and daily wages are done from each site's **Wages** screen (FR-10.9).
+- **FR-1.3** The + button opens a quick-add menu in this order: Add Site, Receive Funds, Add Expense, Add Material, Pay Supplier, Pay Worker, Wages. Reports are opened from the Reports tab in the bottom bar. There is no separate Mark Attendance menu: attendance and daily wages are done from each site's **Wages** screen (FR-10.9).
 - **FR-1.4** A notification bell shows alerts (see 3.16), with a count of unread alerts.
 - **FR-1.5** The More menu lists Materials, Financial overview, Fund utilization, Workers, Suppliers, People (contributors), Activity log, Notifications and Settings.
 - **FR-1.6** Every saved entry shows a "Waiting to upload" tag until it is synced, then "Uploaded".
@@ -94,7 +94,7 @@ Requirement IDs are used for tracking during development and testing.
 
 - **FR-2.1** Projects are shown at the top in a three-column grid of compact cards. Each card has a real photo of the site, the site name, location and status (Active or Completed). Active sites come first.
 - **FR-2.5** Up to nine projects are shown. With more than nine, the ninth card becomes "+N more projects", which opens the Sites list.
-- **FR-2.2** A single row of five Quick Actions sits below the projects: Add Site, Receive Funds, Add Expense, Add Material, View Reports.
+- **FR-2.2** A single row of five Quick Actions sits below the projects: Add Site, Receive Funds, Add Expense, Add Material, **Wages**. Wages (here and in the + menu) first asks which site, listing each active site with its number of workers and whether today's attendance is marked, then opens that site's Wages screen. With only one active site it opens that site directly.
 - **FR-2.3** Tapping a project card opens that site.
 - **FR-2.4** No summary boxes for total budget or total spend on the Home screen (removed in Change 1).
 
@@ -169,7 +169,7 @@ Requirement IDs are used for tracking during development and testing.
 ### 3.9 Whose Fund (supplier and wage payments)
 
 - **FR-9.1** Supplier payments, wage payments and material "paid now" amounts have a **Whose Fund** field.
-- **FR-9.2** Whose Fund is a dropdown of individual names (for example "Satheesh Kumar · ₹94,900 available"), showing each person's available balance on that site. The person with the most money available is selected by default; any other person can be chosen.
+- **FR-9.2** Whose Fund is a dropdown of individual names (for example "Shijesh · ₹94,900 available"), showing each person's available balance on that site. The person with the most money available is selected by default; any other person can be chosen.
 - **FR-9.3** The old options "One person / Split equally / Custom / Own pocket" are removed.
 - **FR-9.4** If the chosen person has less available than the payment, the shortfall is recorded automatically as a Loan / own money receipt from that person. The form explains this before saving.
 - **FR-9.5** A separate **Paid by** field records who handed over the money.
@@ -340,7 +340,7 @@ The prototype is filled with realistic data for four sites in Kollam district, r
 | Sree Nilayam Villa | Karunagappally, Kollam | Single-storey villa (3 BHK) | Active |
 | Hilltop Residence | Kottarakkara, Kollam | G+1 residence | Completed |
 
-It also includes the owner, three partners, four clients, 18 workers in eight trades, seven local suppliers and ten materials, with matching attendance, material receipts, payments and receipts.
+It also includes the owner (Shijesh, the signed-in user), three partners, four clients, 18 workers in eight trades, seven local suppliers and ten materials, with matching attendance, material receipts, payments and receipts.
 
 ## 9. Change history
 
@@ -364,6 +364,7 @@ It also includes the owner, three partners, four clients, 18 workers in eight tr
 | 17 | + buttons to add a new expense category and a new material from their forms |
 | 18 | Site quick actions (Add Expense, Add Income, Add Material, Wages); site Wages screen with Present / Half Day / Absent and pay per worker; worker photos |
 | 19 | Mark Attendance menu and form removed; attendance and wages are done only from the site's Wages screen |
+| 20 | Signed-in owner renamed to Shijesh; Wages replaces View Reports in Home Quick Actions and the + menu |
 
 ## 10. For the development phase
 

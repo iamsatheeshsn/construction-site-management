@@ -382,7 +382,7 @@
     const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'bio', '0', 'del'];
     return {
       nav: false, html: `<div class="login">${logo(72)}<div class="brand sm">Construct<span>Flow</span></div>
-      <p class="welcome">Welcome back, Satheesh</p><p class="muted-w">${t('Enter your PIN')}</p>
+      <p class="welcome">Welcome back, Shijesh</p><p class="muted-w">${t('Enter your PIN')}</p>
       <div class="pin-dots" aria-live="polite">${[0, 1, 2, 3].map(() => '<i></i>').join('')}</div>
       <div class="keypad">${keys.map((k) => k === 'bio' ? `<button class="key ghost" data-act="pin-bio" aria-label="Unlock with fingerprint">${icon('lock', 22)}</button>`
         : k === 'del' ? `<button class="key ghost" data-act="pin-del" aria-label="Delete digit">${icon('back', 22)}</button>`
@@ -398,7 +398,7 @@
       <button data-go="#/new/receipt${q}"><span class="qa-ic green">${icon('rupee', 22)}</span>${t('Receive Funds')}</button>
       <button data-go="#/new/expense${q}"><span class="qa-ic blue">${icon('receipt', 22)}</span>${t('Add Expense')}</button>
       <button data-go="#/new/material${q}"><span class="qa-ic orange">${icon('cart', 22)}</span>${t('Add Material')}</button>
-      ${pid ? `<button data-act="open-report" data-tab="site" data-site="${pid}">` : '<button data-go="#/reports">'}<span class="qa-ic purple">${icon('reports', 22)}</span>${t('View Reports')}</button></div>`; };
+      <button data-act="wages-pick"${pid ? ` data-site="${pid}"` : ''}><span class="qa-ic purple">${icon('users', 22)}</span>${t('Wages')}</button></div>`; };
   const siteQuickRow = (pid) => `<div class="qa qa-site" role="toolbar" aria-label="${t('Quick Actions')}">
       <button data-go="#/new/expense?site=${pid}"><span class="qa-ic blue">${icon('receipt', 22)}</span>${t('Add Expense')}</button>
       <button data-go="#/new/receipt?site=${pid}"><span class="qa-ic green">${icon('rupee', 22)}</span>${t('Add Income')}</button>
@@ -419,7 +419,7 @@
       nav: 'home', html: `<div class="hdr hdr-home hdr-slim">
         <div class="tb"><button class="icon-btn w" data-go="#/more" aria-label="Menu">${icon('menu')}</button><div class="tb-title"></div>
         <div class="tb-actions"><span data-syncslot>${syncChip()}</span><button class="icon-btn w bell" data-go="#/notifications" aria-label="Notifications, ${notes} new">${icon('bell')}${notes ? `<span class="badge">${notes}</span>` : ''}</button></div></div>
-        <h1 class="hello">${t('Hello')}, Satheesh <span class="wave" aria-hidden="true">👋</span></h1><p class="sub-w">${t('Manage your construction business')}</p></div>
+        <h1 class="hello">${t('Hello')}, Shijesh <span class="wave" aria-hidden="true">👋</span></h1><p class="sub-w">${t('Manage your construction business')}</p></div>
       <div class="body">
         ${sectionHead(t('Projects'), `<button class="link" data-go="#/sites">${t('View All')} ${icon('chevron', 14)}</button>`)}
         <div class="pgrid" aria-label="Projects">${list.slice(0, list.length > HOME_TILES ? HOME_TILES - 1 : HOME_TILES).map(tile).join('')}${list.length > HOME_TILES ? `<button class="pgrid-card pgrid-more" data-go="#/sites"><b>+${list.length - HOME_TILES + 1}</b><span>more projects</span></button>` : ''}</div>
@@ -904,7 +904,7 @@
       <div class="card">${sectionHead('App')}
         <button class="li" data-act="install"><span class="li-ic tone-green">${icon('install', 20)}</span><span class="li-main"><b>${t('Install app')}</b><span>${installEvt ? 'Add ConstructFlow to your home screen' : 'Use your browser menu → Install app / Add to Home screen'}</span></span></button>
         <button class="li" data-act="reset"><span class="li-ic tone-orange">${icon('refresh', 20)}</span><span class="li-main"><b>${t('Reset demo data')}</b><span>Remove everything added in this browser</span></span></button></div>
-      <div class="card">${kv([['Owner', 'Satheesh Kumar'], ['Data recorded up to', dFmt(TODAY)], ['Sites', db.projects.length], ['Workers', db.workers.length], ['Material receipts', db.materialReceipts.length], ['Payments', db.payments.length]])}
+      <div class="card">${kv([['Owner', 'Shijesh'], ['Data recorded up to', dFmt(TODAY)], ['Sites', db.projects.length], ['Workers', db.workers.length], ['Material receipts', db.materialReceipts.length], ['Payments', db.payments.length]])}
         <p class="muted small">Prototype with sample data for Kollam district sites. Amounts in Indian Rupees.</p></div></div>`,
     };
   }
@@ -1483,8 +1483,15 @@
       <button data-go="#/new/site"><span class="qa-ic navy">${icon('sites', 24)}</span>${t('Add Site')}</button><button data-go="#/new/receipt"><span class="qa-ic green">${icon('rupee', 24)}</span>${t('Receive Funds')}</button>
       <button data-go="#/new/expense"><span class="qa-ic blue">${icon('receipt', 24)}</span>${t('Add Expense')}</button><button data-go="#/new/material"><span class="qa-ic orange">${icon('cart', 24)}</span>${t('Add Material')}</button>
       <button data-go="#/new/supplier-payment"><span class="qa-ic green">${icon('truck', 24)}</span>${t('Pay Supplier')}</button>
-      <button data-go="#/new/worker-payment"><span class="qa-ic orange">${icon('users', 24)}</span>${t('Pay Worker')}</button><button data-go="#/reports"><span class="qa-ic purple">${icon('reports', 24)}</span>${t('View Reports')}</button></div>`, { title: t('Quick Actions') }),
+      <button data-go="#/new/worker-payment"><span class="qa-ic orange">${icon('rupee', 24)}</span>${t('Pay Worker')}</button><button data-act="wages-pick"><span class="qa-ic purple">${icon('users', 24)}</span>${t('Wages')}</button></div>`, { title: t('Quick Actions') }),
     'close-sheet': () => closeSheet(),
+    // Wages from Home or the + menu: choose the site first (straight in when there is only one active site)
+    'wages-pick': (el) => {
+      const sites = activeProjects(); if (el.dataset.site || sites.length === 1) return go(`#/wages?site=${el.dataset.site || sites[0].id}`);
+      if (!sites.length) return toast('No active sites');
+      openSheet(`<div class="card list flat">${sites.map((p) => { const n = crewOn(p.id, TODAY).length; const marked = byP('attendance', p.id).some((a) => a.date === TODAY);
+        return `<button class="li" data-go="#/wages?site=${p.id}"><span class="li-ic tone-purple">${icon('sites', 20)}</span><span class="li-main"><b>${esc(p.name)}</b><span>${n} ${n === 1 ? t('Worker') : t('Workers')} · ${esc(p.location)}</span></span>${n ? (marked ? `<span class="spill ok"><i></i>${t('Marked')}</span>` : `<span class="spill nm"><i></i>${t('Not marked')}</span>`) : ''}</button>`; }).join('')}</div>`, { title: `${t('Wages')} – ${t('Choose site')}` });
+    },
     'funds-tab': (el) => { ui.fundsTabPid = el.dataset.pid; ui.fundsTab = el.dataset.v; render({ keepScroll: true }); },
     'mem-mark': (el) => {
       const { pid, d: date, w: wid, v: status } = el.dataset; const w = worker(wid); const wage = status === 'present' ? w.wage : 0;
