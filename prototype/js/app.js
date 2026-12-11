@@ -7,6 +7,10 @@
   const t = window.I18N.t;
   const SEED = window.CF_SEED;
   const BASE_CATS = SEED.categories.slice();
+  const BASE_MATS = SEED.materials.slice();
+  // materials added in the app have one rate (what the owner typed); the built-in ones follow the market rate history
+  const seedRateOn = SEED.rateOn;
+  SEED.rateOn = (id, date) => { const m = SEED.materials.find((x) => x.id === id); return m && m.custom ? m.rate : seedRateOn(id, date); };
   const CAT_COLORS = ['#0EA5E9', '#F97316', '#84CC16', '#A855F7', '#EF4444', '#14B8A6', '#EAB308', '#6366F1'];
   const KEY = 'cf-proto-v1';
   const TODAY = SEED.DATA_DATE; // demo clock: the data is recorded up to this date
@@ -44,6 +48,7 @@
   const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a._ts || 0) - (b._ts || 0));
   function buildDb() {
     SEED.categories = BASE_CATS.concat(overlay.cats || []);
+    SEED.materials = BASE_MATS.concat(overlay.mats || []);
     db = {};
     for (const tb of TABLES) db[tb] = SEED[tb].map((r) => ({ ...r }));
     db.projectBudgets = JSON.parse(JSON.stringify(SEED.projectBudgets));
@@ -394,6 +399,13 @@
       <button data-go="#/new/expense${q}"><span class="qa-ic blue">${icon('receipt', 22)}</span>${t('Add Expense')}</button>
       <button data-go="#/new/material${q}"><span class="qa-ic orange">${icon('cart', 22)}</span>${t('Add Material')}</button>
       ${pid ? `<button data-act="open-report" data-tab="site" data-site="${pid}">` : '<button data-go="#/reports">'}<span class="qa-ic purple">${icon('reports', 22)}</span>${t('View Reports')}</button></div>`; };
+  const siteQuickRow = (pid) => `<div class="qa qa-site" role="toolbar" aria-label="${t('Quick Actions')}">
+      <button data-go="#/new/expense?site=${pid}"><span class="qa-ic blue">${icon('receipt', 22)}</span>${t('Add Expense')}</button>
+      <button data-go="#/new/receipt?site=${pid}"><span class="qa-ic green">${icon('rupee', 22)}</span>${t('Add Income')}</button>
+      <button data-go="#/new/material?site=${pid}"><span class="qa-ic orange">${icon('cart', 22)}</span>${t('Add Material')}</button>
+      <button data-go="#/wages?site=${pid}"><span class="qa-ic purple">${icon('users', 22)}</span>${t('Wages')}</button></div>`;
+  const wface = (w, size = 44) => (w.photo ? `<img class="w-photo" src="${w.photo}" width="${size}" height="${size}" alt="" style="width:${size}px;height:${size}px">` : face(w.name, size));
+  const HOME_TILES = 9; // three rows of three; with more sites the last tile becomes "+N more"
   function vHome() {
     const notes = notifications().length;
     const list = activeProjects().concat(db.projects.filter((p) => p.status === 'completed'));
@@ -410,7 +422,7 @@
         <h1 class="hello">${t('Hello')}, Satheesh <span class="wave" aria-hidden="true">👋</span></h1><p class="sub-w">${t('Manage your construction business')}</p></div>
       <div class="body">
         ${sectionHead(t('Projects'), `<button class="link" data-go="#/sites">${t('View All')} ${icon('chevron', 14)}</button>`)}
-        <div class="pgrid" aria-label="Projects">${list.map(tile).join('')}</div>
+        <div class="pgrid" aria-label="Projects">${list.slice(0, list.length > HOME_TILES ? HOME_TILES - 1 : HOME_TILES).map(tile).join('')}${list.length > HOME_TILES ? `<button class="pgrid-card pgrid-more" data-go="#/sites"><b>+${list.length - HOME_TILES + 1}</b><span>more projects</span></button>` : ''}</div>
         ${sectionHead(t('Quick Actions'), `<button class="link" data-act="fab">${t('View All')} ${icon('chevron', 14)}</button>`)}
         ${quickRow()}
         ${sectionHead(t('Recent Activity'), `<button class="link" data-go="#/activity">${t('View All')}</button>`)}
@@ -450,7 +462,7 @@
           <div class="pd-dates"><span>${icon('calendar', 18)}<span><small>${t('Start')}</small><b>${dFmt(p.start)}</b></span></span><span>${icon('calendar', 18)}<span><small>${t(done ? 'Completed on' : 'Expected')}</small><b>${dFmt(done ? p.actualEnd : p.expectedEnd)}</b></span></span></div>
           <div class="pd-tiles"><span class="tile">${icon('target', 18)}<span><small>${t('Budget')}</small><b>${inr(p.budget)}</b></span></span><span class="tile">${icon('pie', 18)}<span><small>${t('Spent')}</small><b>${inr(s.cost)}</b></span></span></div>
         </div>
-        <div class="card qa-card">${quickRow(id)}</div>
+        <div class="card qa-card">${siteQuickRow(id)}</div>
         <div class="tabs" role="tablist">${SITE_TABS.map(([k, l]) => `<button role="tab" aria-selected="${k === tab}" class="${k === tab ? 'on' : ''}" data-act="site-tab" data-v="#/site/${id}/${k}">${t(l)}${k === 'docs' && DOCS.list(id).length ? ` <span class="tab-n">${DOCS.list(id).length}</span>` : ''}</button>`).join('')}</div>
         ${body(p, s)}
       </div>`,
@@ -515,19 +527,27 @@
   }
   function siteFunds(p, s) {
     const rc = byP('receipts', p.id);
-    const people = projectPeople(p.id).map((pr) => { const r = rc.filter((x) => x.person === pr.id); return { pr, inc: sum(r.filter((x) => x.type === 'revenue'), (x) => x.amount), loan: sum(r.filter((x) => x.type !== 'revenue'), (x) => x.amount) }; }).sort((a, b) => b.inc + b.loan - a.inc - a.loan);
+    const inc = rc.filter((x) => x.type === 'revenue'); const loans = rc.filter((x) => x.type !== 'revenue');
+    const tab = ui.fundsTabPid === p.id && ui.fundsTab === 'loans' ? 'loans' : 'income';
+    const clients = [...new Set(inc.map((x) => x.person))].map((id) => ({ pr: person(id), total: sum(inc.filter((x) => x.person === id), (x) => x.amount) })).sort((a, b) => b.total - a.total);
+    const incomeHtml = `<div class="card list">${clients.map(({ pr, total }) => `<div class="li static">${face(pr.name, 40)}<span class="li-main"><b>${esc(pr.name)}</b></span><span class="li-amt pos">${inr(total)}</span></div>`).join('') || empty('No client income yet.', 'rupee')}</div>`;
+    const loansHtml = loans.length ? `<div class="loan-list">${loans.slice().reverse().map((r) => loanCard(r, p)).join('')}</div>` : `<div class="card">${empty('No loans or own money recorded.', 'rupee')}</div>`;
     return `<div class="card total-amt"><small>${t('Total Amount')}</small><b>${inr(s.received)}</b>
-        <div class="ta-split"><span><i style="background:#2F6BFF"></i>${t('Income')}<b>${inr(s.revenue)}</b></span><span><i style="background:#4CC21F"></i>${t('Loan / own money')}<b>${inr(s.investment)}</b></span></div>
+        <div class="ta-split"><span><i style="background:#2F6BFF"></i>${t('Client Income')}<b>${inr(s.revenue)}</b></span><span><i style="background:#4CC21F"></i>${t('Loans')}<b>${inr(s.investment)}</b></span></div>
         ${bar(pct(s.revenue, s.received), '#2F6BFF')}
         <div class="ta-row"><span>Spent from project fund<b>${inr(s.paid)}</b></span><span>${t('Available')}<b class="${s.available >= 0 ? 'pos' : 'neg'}">${inr(s.available)}</b></span></div></div>
-      ${sectionHead('Money provided by each person', `<button class="link" data-act="funds-site" data-v="${p.id}">${t('Fund Utilization')}</button>`)}
-      <div class="card list">${people.map(({ pr, inc, loan }) => `<button class="li" data-go="#/person/${pr.id}">${face(pr.name, 40)}<span class="li-main"><b>${esc(pr.name)}</b><span>${esc(pr.role)}${inc ? ` · ${t('Income')} ${inrK(inc)}` : ''}${loan ? ` · ${t('Loan')} ${inrK(loan)}` : ''}</span></span><span class="li-amt"><small>${t('Provided')}</small>${inr(inc + loan)}</span></button>`).join('') || empty('No money received yet.', 'rupee')}</div>
-      ${sectionHead('Money received')}
-      <div class="card list">${rc.slice().reverse().map(rcItem).join('') || empty('No money received yet.', 'rupee')}</div>
-      <button class="btn green block" data-go="#/new/receipt?site=${p.id}">${icon('plus', 20)} ${t('Receive Funds')}</button>`;
+      <div class="seg funds-seg" role="tablist">
+        <button role="tab" aria-selected="${tab === 'income'}" class="${tab === 'income' ? 'on' : ''}" data-act="funds-tab" data-pid="${p.id}" data-v="income"><span>${t('Client Income')}</span><small>${inrK(s.revenue)}</small></button>
+        <button role="tab" aria-selected="${tab === 'loans'}" class="${tab === 'loans' ? 'on' : ''}" data-act="funds-tab" data-pid="${p.id}" data-v="loans"><span>${t('Loans')}</span><small>${inrK(s.investment)}</small></button></div>
+      ${tab === 'income' ? incomeHtml : loansHtml}
+      <button class="btn green block" data-go="#/new/receipt?site=${p.id}${tab === 'loans' ? '&type=investment' : ''}">${icon('plus', 20)} ${tab === 'loans' ? t('Add Loan') : t('Receive Funds')}</button>
+      <button class="btn ghost block" data-act="funds-site" data-v="${p.id}">${t('Fund Utilization')} ${icon('chevron', 16)}</button>`;
   }
-  function rcItem(r) {
-    return `<div class="li static"><span class="li-ic tone-${r.type === 'revenue' ? 'blue' : 'green'}">${icon('rupee', 20)}</span><span class="li-main"><b>${esc(person(r.person).name)}</b><span>${r.type === 'revenue' ? t('Income') : t('Loan')} · ${esc(r.note || r.ref || '')}</span><span class="li-meta">${dFmt(r.date)} · ${esc(r.mode)}${pendingTag(r.id)}</span></span><span class="li-amt pos">+${inr(r.amount)}</span></div>`;
+  // one loan: who lent it, what it was for and under which contract (no client details)
+  function loanCard(r, p) {
+    const pr = person(r.person);
+    return `<div class="card loan-card"><div class="lc-top">${face(pr.name, 40)}<span class="li-main"><b>${esc(pr.name)}</b><span>${esc(pr.role)}${pr.phone ? ` · ${esc(pr.phone)}` : ''}</span></span><span class="li-amt pos">${inr(r.amount)}</span></div>
+      ${kv([[t('Event'), esc(r.note || '—')], [t('Contract'), esc(r.contract || `${p.name} – construction contract`)], [t('Date'), dFmt(r.date)], [t('Payment mode'), `${esc(r.mode)}${r.ref && r.ref !== r.note ? ` · ${esc(r.ref)}` : ''}`]])}${pendingTag(r.id)}</div>`;
   }
   function siteLabour(p) {
     const done = p.status === 'completed'; const last = done ? p.actualEnd : TODAY;
@@ -547,7 +567,7 @@
       <div class="card mem-list">${rows.map(({ wk, a, l }) => {
         const st = a ? a.status : ''; const amt = a ? a.wage : wk.wage;
         return `<div class="mem-row">
-          <button class="mem-who" data-go="#/worker/${wk.id}">${face(wk.name, 44)}<span><b>${esc(wk.name)}</b><small>${esc(wk.trade)}${st === 'half' ? ' · ' + t('Half day') : ''}</small></span></button>
+          <button class="mem-who" data-go="#/worker/${wk.id}">${wface(wk, 44)}<span><b>${esc(wk.name)}</b><small>${esc(wk.trade)}${st === 'half' ? ' · ' + t('Half day') : ''}</small></span></button>
           <div class="pa" role="group" aria-label="Attendance for ${esc(wk.name)}">
             <button class="p${st === 'present' ? ' on' : ''}" data-act="mem-mark" data-pid="${p.id}" data-d="${date}" data-w="${wk.id}" data-v="present" aria-pressed="${st === 'present'}" ${done ? 'disabled' : ''}>${t('Present')}</button>
             <button class="a${st === 'absent' ? ' on' : ''}" data-act="mem-mark" data-pid="${p.id}" data-d="${date}" data-w="${wk.id}" data-v="absent" aria-pressed="${st === 'absent'}" ${done ? 'disabled' : ''}>${t('Absent')}</button></div>
@@ -595,7 +615,7 @@
     return `<button class="mat-card" data-act="mr-detail" data-id="${r.id}">${matImg(m.group, m.id)}<span class="mc-main"><b>${esc(m.short)}</b><span>${qtyFmt(it.qty, it.unit)}</span><span class="li-meta">${icon('clock', 12)} ${dFmt(r.date)} · ${esc(proj(r.pid)?.name || '')}${pendingTag(r.id)}</span></span><span class="mc-amt">${inr(r.amount)}${icon('chevron', 16)}</span></button>`;
   }
   function vMaterials() {
-    const groups = [['All', t('All')], ['Cement', t('Cement')], ['Sand', t('Sand')], ['Steel', t('Steel')], ['Bricks', t('Bricks')], ['Metal', t('Metal')], ['Tiles', t('Tiles')], ['Wood', t('Wood')]];
+    const groups = [['All', t('All')], ['Cement', t('Cement')], ['Sand', t('Sand')], ['Steel', t('Steel')], ['Bricks', t('Bricks')], ['Metal', t('Metal')], ['Tiles', t('Tiles')], ['Wood', t('Wood')]].concat(SEED.materials.some((m) => m.group === 'Other') ? [['Other', t('Other')]] : []);
     const q = ui.matQuery.trim().toLowerCase();
     const list = db.materialReceipts.filter((r) => (!ui.matSite || r.pid === ui.matSite) && (ui.matGroup === 'All' || mat(r.items[0].mat).group === ui.matGroup)
       && (!q || [mat(r.items[0].mat).name, supplier(r.sid).name, r.invoice, proj(r.pid)?.name].join(' ').toLowerCase().includes(q))).slice().reverse();
@@ -706,7 +726,7 @@
         <div class="ws g"><span class="ws-ic green">${icon('check', 22)}</span><b>${present}</b><small>${t('Present')}</small></div>
         <div class="ws o"><span class="ws-ic orange">${icon('clock', 22)}</span><b>${absent + nm}</b><small>${t('Absent')}${nm ? ` / ${t('Not marked')}` : ''}</small></div></div>
       <label class="search">${icon('search', 18)}<input type="search" data-bind="workersQuery" value="${esc(ui.workersQuery)}" placeholder="Search workers" aria-label="Search workers"></label>
-      <div class="card list">${list.map((w, i) => `<button class="li" data-go="#/worker/${w.id}">${face(w.name, 46)}<span class="li-main"><b>${esc(w.name)}</b><span>${t('Daily Wage')}: ${inr(w.wage)}</span><span class="li-meta">${esc(w.trade)} · ${currentSite(w.id) ? esc(proj(currentSite(w.id)).name) : 'Not assigned'}${pendingTag(w.id)}</span></span>${currentSite(w.id) ? statusPill(statuses[i]) : ''}</button>`).join('') || empty('No workers found.', 'users')}</div>
+      <div class="card list">${list.map((w, i) => `<button class="li" data-go="#/worker/${w.id}">${wface(w, 46)}<span class="li-main"><b>${esc(w.name)}</b><span>${t('Daily Wage')}: ${inr(w.wage)}</span><span class="li-meta">${esc(w.trade)} · ${currentSite(w.id) ? esc(proj(currentSite(w.id)).name) : 'Not assigned'}${pendingTag(w.id)}</span></span>${currentSite(w.id) ? statusPill(statuses[i]) : ''}</button>`).join('') || empty('No workers found.', 'users')}</div>
       <div class="sticky-cta"><button class="btn primary block" data-go="#/attendance${site ? '?site=' + site : ''}">${t('Mark Attendance')}</button></div></div>`,
     };
   }
@@ -724,7 +744,7 @@
     const adj = db.adjustments.filter((a) => a.wid === id);
     return {
       nav: 'more', html: `${topbar(t('Worker'))}<div class="body">
-      <div class="card w-head">${face(w.name, 64)}<div><h2>${esc(w.name)}</h2><p class="muted">${esc(w.trade)} · ${inr(w.wage)}/day</p><p class="muted small">${icon('pin', 12)} ${esc(w.from || '')} · Joined ${dFmt(w.joined)}</p>
+      <div class="card w-head"><label class="w-photo-edit" title="${w.photo ? 'Change photo' : 'Add photo'}">${wface(w, 64)}<span class="wpe-ic">${icon('camera', 14)}</span><input type="file" accept="image/*" data-wphoto="${w.id}" aria-label="${w.photo ? 'Change photo' : 'Add photo'}"></label><div><h2>${esc(w.name)}</h2><p class="muted">${esc(w.trade)} · ${inr(w.wage)}/day</p><p class="muted small">${icon('pin', 12)} ${esc(w.from || '')} · Joined ${dFmt(w.joined)}</p>
         <p class="small">${cs ? `Working at <a href="#/site/${cs}/labour">${esc(proj(cs).name)}</a>` : 'Not assigned to a site'}</p></div>
         ${w.phone ? `<a class="icon-btn call" href="tel:${w.phone.replace(/\s/g, '')}" aria-label="Call ${esc(w.name)}">${icon('phone', 18)}</a>` : ''}</div>
       <div class="grid3"><div class="mini-s"><small>Days worked</small><b>${num(all.days, 1)}</b></div><div class="mini-s"><small>${t('Earned')}</small><b>${inrK(all.earned)}</b></div><div class="mini-s"><small>${t('Paid')}</small><b>${inrK(all.salary + all.advances)}</b></div>
@@ -977,7 +997,7 @@
     fstate = { kind: 'material' }; initFunding(pid, 0);
     return formShell(t('Add Material Receipt'), 'material', `
       ${field(t('Site'), sel('pid', siteOptions(false, true), pid, 'required'))}
-      ${field(t('Material'), sel('mat', SEED.materials.map((m) => [m.id, `${m.name} (${m.unit})`]), m0.id))}
+      ${selAdd(t('Material'), 'mat', SEED.materials.map((m) => [m.id, `${m.name} (${m.unit})`]), m0.id, 'mat-add', t('Add new material'))}
       ${supplierField(m0.supplier)}
       <div class="two">${field(t('Date'), inp('date', 'date', today(), `max="${TODAY}" required`))}${field(t('Quantity') + ' <span data-out="unit">(' + m0.unit + ')</span>', inp('qty', 'number', '', 'min="0" step="any" inputmode="decimal" required'))}</div>
       <div class="two">${field(t('Rate') + ' (₹)', inp('rate', 'number', SEED.rateOn(m0.id, TODAY), 'min="0" step="any" inputmode="decimal" required'), 'Current market rate')}${field(t('Amount') + ' (₹)', inp('amount', 'number', '', 'min="1" step="any" inputmode="decimal" required'))}</div>
@@ -987,6 +1007,7 @@
       <label class="switch-row"><span><b>Paid now</b><small>Record the payment to the supplier as well</small></span><input type="checkbox" class="switch" name="paidNow"></label>
       <div data-paidnow hidden>${field(t('Payment mode'), sel('mode', MODES, 'UPI'))}${fundingSection()}</div>`);
   }
+  const MAT_UNITS = ['Nos', 'Bags', 'cft', 'kg', 'Tonne', 'sqft', 'sqm', 'Metre', 'Feet', 'Litre', 'Load', 'Box', 'Set'];
   const VEHICLES = ['Tipper lorry', 'Lorry', 'Mini lorry', 'Pickup van', 'Goods autorickshaw', 'Tractor with trailer', 'Water tanker', 'JCB backhoe loader', 'Hitachi excavator', 'Road roller', 'Concrete mixer & vibrator', 'Centering & shuttering', 'Scaffolding', 'Water pump', 'Tile cutter & grinder', 'Drilling machine & breaker'];
   function fExpense(q) {
     const pid = q.site || (activeProjects()[0] || {}).id;
@@ -997,7 +1018,7 @@
     const payees = [...new Set(db.payments.filter((x) => x.paidTo).map((x) => x.paidTo))];
     return formShell(t('Add Expense'), 'expense', `
       ${field(t('Site') + ' *', sel('pid', siteOptions(false, true), pid))}
-      ${field(t('Expense category') + ' *', sel('cat', cats, q.cat || 'transport'))}
+      ${selAdd(t('Expense category') + ' *', 'cat', cats, q.cat || 'transport', 'cat-add', t('Add new category'))}
       <div data-tr>${field(t('Equipment / vehicle') + ' *', `<input name="vehicle" list="vehicles" autocomplete="off" placeholder="e.g. Tipper lorry"><datalist id="vehicles">${vehicles.map((v) => `<option value="${esc(v)}">`).join('')}</datalist>`, 'Pick from the list or type your own')}</div>
       <div data-ntr hidden>${field(t('Description') + ' *', inp('desc', 'text', '', 'placeholder="e.g. KSEB electricity bill (site)"'))}</div>
       <div class="two">${field(t('Date') + ' *', inp('date', 'date', today(), `max="${TODAY}"`))}${field(t('Amount') + ' (₹) *', inp('amount', 'number', '', 'min="1" step="1" inputmode="numeric" required'))}</div>
@@ -1007,19 +1028,27 @@
       ${field(t('Payment mode'), sel('mode', MODES, 'Cash'))}
       <p class="note" data-out="pfund"></p>${attachField()}`);
   }
-  const INCOME_HINT = 'Money received from a client or any other person. Counted as project income.';
-  const LOAN_HINT = 'Your own money, or a loan from a partner, put into the project. Kept separate from income.';
+  const INCOME_HINT = 'Money received from the client. Counted as project income.';
+  const LOAN_HINT = 'Your own money, or a loan from a partner or another person. Kept separate from client income.';
+  // who can appear in "Received from": clients for income, everyone else (owner, partners, others) for loans
+  const rcPeople = (type, pid) => {
+    const cl = proj(pid) ? proj(pid).client : '';
+    const list = type === 'revenue' ? db.people.filter((x) => x.role === 'Client').sort((a, b) => (b.id === cl) - (a.id === cl)) : db.people.filter((x) => x.role !== 'Client');
+    return list.map((x) => [x.id, type === 'revenue' ? x.name : `${x.name} (${x.role})`]);
+  };
   function fReceipt(q) {
     const pid = q.site || (activeProjects()[0] || {}).id; const cl = proj(pid) ? proj(pid).client : '';
+    const type = q.type === 'investment' ? 'investment' : 'revenue'; const loan = type === 'investment';
     fstate = { kind: 'receipt' };
-    const people = db.people.slice().sort((a, b) => (a.role === 'Client') - (b.role === 'Client'));
     return formShell(t('Receive Funds'), 'receipt', `
       ${field(t('Site'), sel('pid', siteOptions(false, true), pid))}
-      <div class="field"><span class="lbl">${t('Type')}</span><div class="seg" data-radio="type"><button type="button" class="on" data-act="radio" data-v="revenue">${t('Income')}</button><button type="button" data-act="radio" data-v="investment">${t('Loan / own money')}</button></div><input type="hidden" name="type" value="revenue"><span class="hint" data-out="typehint">${INCOME_HINT}</span></div>
-      ${field(t('Received from'), sel('person', people.map((x) => [x.id, `${x.name} (${x.role})`]), cl || 'p2'), `<a href="#/new/person">+ ${t('Add Person')}</a>`)}
+      <div class="field"><span class="lbl">${t('Type')}</span><div class="seg" data-radio="type"><button type="button" class="${loan ? '' : 'on'}" data-act="radio" data-v="revenue">${t('Client Income')}</button><button type="button" class="${loan ? 'on' : ''}" data-act="radio" data-v="investment">${t('Loan / own money')}</button></div><input type="hidden" name="type" value="${type}"><span class="hint" data-out="typehint">${loan ? LOAN_HINT : INCOME_HINT}</span></div>
+      ${field(`<span data-out="fromlbl">${loan ? t('Lent by') : t('Client')}</span>`, sel('person', rcPeople(type, pid), loan ? 'p1' : cl), `<a href="#/new/person">+ ${t('Add Person')}</a>`)}
       <div class="two">${field(t('Date'), inp('date', 'date', today(), `max="${TODAY}"`))}${field(t('Amount') + ' (₹)', inp('amount', 'number', '', 'min="1" step="1" inputmode="numeric" required'))}</div>
       <div class="two">${field(t('Payment mode'), sel('mode', MODES, 'Bank Transfer'))}${field('Reference / UTR', inp('ref', 'text', '', 'autocomplete="off"'))}</div>
-      ${field('Note', inp('note', 'text', '', 'placeholder="e.g. Stage: Plastering complete"'))}`);
+      <div data-loanonly ${loan ? '' : 'hidden'}>${field(t('Event'), inp('event', 'text', '', 'placeholder="e.g. Additional capital – roof slab"'), 'What the money is for')}
+        ${field(t('Contract'), inp('contract', 'text', '', 'placeholder="e.g. Loan agreement dated 01 Dec 2026"'), 'Leave blank to use this site’s construction contract')}</div>
+      <div data-incomeonly ${loan ? 'hidden' : ''}>${field('Note', inp('note', 'text', '', 'placeholder="e.g. Stage: Plastering complete"'))}</div>`);
   }
   function fSupplierPay(q) {
     const sid = q.supplier || db.suppliers[0].id;
@@ -1108,7 +1137,8 @@
     return formShell(t('Add Worker'), 'worker', `${field('Name', inp('name', 'text', '', 'required'))}
       <div class="two">${field('Trade', sel('trade', ['Mason', 'Head Mason', 'Helper', 'Carpenter', 'Bar Bender', 'Painter', 'Tiles Worker', 'Plumber', 'Electrician'].map((x) => [x, x]), 'Helper'))}${field(t('Daily Wage') + ' (₹)', inp('wage', 'number', '900', 'min="1" inputmode="numeric" required'))}</div>
       <div class="two">${field('Phone', inp('phone', 'tel', '', 'inputmode="tel" pattern="[0-9 ]{10,12}"'))}${field('Home town', inp('from', 'text', ''))}</div>
-      ${field('Assign to site', sel('pid', siteOptions(false, true), activeProjects()[0].id))}`);
+      ${field('Assign to site', sel('pid', siteOptions(false, true), activeProjects()[0].id))}
+      <div class="field"><span class="lbl">${t('Photo')}</span><label class="attach wp-attach"><img class="wp-prev" alt="" hidden>${icon('camera', 20)}<span>Take photo or choose file (optional)</span><input type="file" accept="image/*" capture="user" data-wphoto=""></label><input type="hidden" name="photo"></div>`);
   }
   function fSupplier(q = {}) {
     fstate = { kind: 'supplier' };
@@ -1131,12 +1161,40 @@
     return formShell(t('Mark Attendance'), 'attendance', `
       <div class="two">${field(t('Site'), sel('pid', siteOptions(false, true), pid, 'data-act-change="att-reload"'))}${field(t('Date'), inp('date', 'date', date, `max="${TODAY}" data-act-change="att-reload"`))}</div>
       <div class="row between"><span class="muted small" data-out="attsum"></span><button type="button" class="mini-btn" data-act="att-all">${icon('check', 14)} ${t('Mark all present')}</button></div>
-      <div class="card list att-list">${crew.map((w) => `<div class="li static att-row" data-w="${w.id}">${face(w.name, 40)}<span class="li-main"><b>${esc(w.name)}</b><span>${esc(w.trade)} · ${inr(w.wage)}</span></span>
+      <div class="card list att-list">${crew.map((w) => `<div class="li static att-row" data-w="${w.id}">${wface(w, 40)}<span class="li-main"><b>${esc(w.name)}</b><span>${esc(w.trade)} · ${inr(w.wage)}</span></span>
         <span class="tri" role="group" aria-label="Attendance for ${esc(w.name)}">${[['present', 'P', t('Present')], ['half', '½', t('Half day')], ['absent', 'A', t('Absent')]].map(([v, l, full]) => `<button type="button" class="t-${v}${fstate.marks[w.id] === v ? ' on' : ''}" data-act="att-mark" data-w="${w.id}" data-v="${v}" aria-pressed="${fstate.marks[w.id] === v}" aria-label="${full}">${l}</button>`).join('')}</span></div>`).join('') || empty('No crew assigned to this site on that date.', 'users')}</div>
       <p class="muted small">Wages are worked out from each worker's daily rate: full day, half day or absent.</p>`, t('Save'));
   }
+  // Site → Wages: every worker on the site for one day, marked Present / Half Day / Absent, with the pay for each
+  function fWages(q) {
+    const p = proj(q.site) || activeProjects()[0]; if (!p) return vNotFound();
+    const done = p.status === 'completed'; const last = done ? p.actualEnd : TODAY;
+    const date = q.date && q.date >= p.start && q.date <= last ? q.date : last;
+    const crew = crewOn(p.id, date);
+    fstate = { kind: 'attendance', pid: p.id, date, marks: Object.fromEntries(crew.map((w) => { const a = attOn(w.id, p.id, date); return [w.id, a ? a.status : '']; })) };
+    const OPTS = [['present', t('Present')], ['half', t('Half Day')], ['absent', t('Absent')]];
+    return formShell(t('Daily Wages'), 'attendance', `
+      <div class="card wg-head"><small>${t('Daily Wages')} – ${t('Site')}</small><b>${esc(p.name)}</b>
+        <label class="wg-date">${icon('calendar', 16)}<span><small>${t('Attendance date')}</small><b>${dFmt(date)}${date === TODAY ? ` · ${t('Today')}` : ''}</b></span>${icon('chevron', 14)}<input type="date" name="date" value="${date}" min="${p.start}" max="${last}" data-act-change="wages-reload" aria-label="${t('Attendance date')}"></label>
+        <input type="hidden" name="pid" value="${p.id}">
+        <div class="row between"><span class="wg-count">${crew.length} ${crew.length === 1 ? t('Worker') : t('Workers')}</span>${crew.length ? `<button type="button" class="mini-btn" data-act="att-all">${icon('check', 14)} ${t('Mark all present')}</button>` : ''}</div></div>
+      <div class="wg-list">${crew.map((w) => `<div class="card wg-row" data-w="${w.id}">
+          <div class="wg-top">${wface(w, 48)}<span class="wg-who"><b>${esc(w.name)}</b><small>${t('Daily wage worker')} · ${esc(w.trade)}</small><small>${inr(w.wage)} / ${t('day')}</small></span>
+            <span class="wg-pay"><small>${t('Payment')}</small><b data-out="pay-${w.id}">—</b></span></div>
+          <div class="wg-seg tri" role="group" aria-label="Attendance for ${esc(w.name)}">${OPTS.map(([v, l]) => `<button type="button" class="t-${v}${fstate.marks[w.id] === v ? ' on' : ''}" data-act="att-mark" data-w="${w.id}" data-v="${v}" aria-pressed="${fstate.marks[w.id] === v}">${l}</button>`).join('')}</div></div>`).join('') || `<div class="card">${empty('No workers are assigned to this site on this day.', 'users')}</div>`}</div>
+      ${crew.length ? `<div class="card wg-total"><div class="wg-tl"><span data-out="attsum"></span><b>${t('Total wages for the day')}</b></div><b class="wg-sum" data-out="wagesum">₹0</b></div>` : ''}`, t('Save attendance'));
+  }
   function attSummary() {
+    document.querySelectorAll('.wg-row').forEach((row) => {
+      const w = worker(row.dataset.w); const st = fstate.marks[w.id]; const out = row.querySelector('[data-out^="pay-"]');
+      out.textContent = st ? inr(st === 'present' ? w.wage : st === 'half' ? w.wage / 2 : 0) : '—';
+      row.dataset.st = st || 'none';
+    });
+    const tot = document.querySelector('[data-out="wagesum"]');
+    if (tot) tot.textContent = inr(sum(Object.entries(fstate.marks), ([w, v]) => (v === 'present' ? worker(w).wage : v === 'half' ? worker(w).wage / 2 : 0)));
     const el = document.querySelector('[data-out="attsum"]'); if (!el) return;
+    if (document.querySelector('.wg-list')) { const m = Object.values(fstate.marks); const c = (v) => m.filter((x) => x === v).length; const nm = c('');
+      el.textContent = `${c('present')} ${t('Present')} · ${c('half')} ${t('Half Day')} · ${c('absent')} ${t('Absent')}${nm ? ` · ${nm} ${t('Not marked')}` : ''}`; return; }
     const marks = Object.entries(fstate.marks); const p = marks.filter(([, v]) => v === 'present').length; const h = marks.filter(([, v]) => v === 'half').length;
     const wages = sum(marks, ([w, v]) => (v === 'present' ? worker(w).wage : v === 'half' ? worker(w).wage / 2 : 0));
     el.textContent = `${p} present · ${h} half · ${marks.filter(([, v]) => v === 'absent').length} absent · wages ${inr(wages)}`;
@@ -1144,6 +1202,7 @@
 
   // form behaviour: live updates
   const FORM_UPDATE = {
+    receipt(f, el) { if (el && el.name === 'pid') FORM_RADIO.receipt(f, f.type.value); },
     material(f, el) {
       const m = mat(f.mat.value);
       if (el && el.name === 'mat') { f.sid.value = m.supplier; f.rate.value = SEED.rateOn(m.id, f.date.value || TODAY); f.querySelector('[data-out="unit"]').textContent = `(${m.unit})`; }
@@ -1198,7 +1257,15 @@
     },
   };
   const FORM_RADIO = {
-    receipt(f, v) { f.type.value = v; f.querySelector('[data-out="typehint"]').textContent = v === 'revenue' ? INCOME_HINT : LOAN_HINT; const c = proj(f.pid.value).client; f.person.value = v === 'revenue' ? (c || f.person.value) : 'p1'; },
+    receipt(f, v) {
+      if (v) f.type.value = v; const type = f.type.value; const loan = type !== 'revenue';
+      f.querySelector('[data-out="typehint"]').textContent = loan ? LOAN_HINT : INCOME_HINT;
+      f.querySelector('[data-out="fromlbl"]').textContent = loan ? t('Lent by') : t('Client');
+      f.querySelector('[data-loanonly]').hidden = !loan; f.querySelector('[data-incomeonly]').hidden = loan;
+      const keep = f.person.value; const opts = rcPeople(type, f.pid.value);
+      f.person.innerHTML = opts.map(([id, l]) => `<option value="${id}">${esc(l)}</option>`).join('');
+      f.person.value = opts.some(([id]) => id === keep) && !v ? keep : (loan ? 'p1' : (proj(f.pid.value).client || (opts[0] || [''])[0]));
+    },
     'worker-payment'(f, v) { f.kind.value = v; const l = workerLedger(f.wid.value, f.pid.value); f.amount.value = v === 'salary' ? Math.max(0, l.due) || '' : ''; f.desc.value = v === 'salary' ? `Wages up to ${dFmt(TODAY)}` : ''; f.querySelector('[data-recover]').hidden = !(v === 'salary' && l.advBal > 0); fstate.funding.amount = +f.amount.value || 0; refreshFunding(false); },
   };
 
@@ -1228,7 +1295,9 @@
     },
     receipt(f) {
       const err = required(f, ['pid', 'person', 'date', 'amount']); if (err) return formError(f, err);
-      const r = addRec('receipts', { id: newId('RC'), pid: f.pid.value, person: f.person.value, date: f.date.value, amount: Math.round(+f.amount.value), type: f.type.value, mode: f.mode.value, ref: f.ref.value.trim(), note: f.note.value.trim() || (f.type.value === 'revenue' ? 'Income' : 'Own money / loan') });
+      const loan = f.type.value !== 'revenue'; const ev = f.event.value.trim();
+      const r = addRec('receipts', { id: newId('RC'), pid: f.pid.value, person: f.person.value, date: f.date.value, amount: Math.round(+f.amount.value), type: f.type.value, mode: f.mode.value, ref: f.ref.value.trim(), ...(loan && f.contract.value.trim() ? { contract: f.contract.value.trim() } : {}), note: (loan ? ev : f.note.value.trim()) || (loan ? 'Own money / loan' : 'Client payment') });
+      if (loan) { ui.fundsTabPid = r.pid; ui.fundsTab = 'loans'; } // back on the site, show the loan just added
       commit(`Funds received – ${person(r.person).name} ${inr(r.amount)}`); done('Funds recorded');
     },
     'supplier-payment'(f) {
@@ -1287,7 +1356,7 @@
     },
     worker(f) {
       const err = required(f, ['name', 'wage']); if (err) return formError(f, err);
-      const w = addRec('workers', { id: newId('W'), name: f.name.value.trim(), trade: f.trade.value, wage: Math.round(+f.wage.value), phone: f.phone.value.trim(), joined: TODAY, from: f.from.value.trim() });
+      const w = addRec('workers', { id: newId('W'), name: f.name.value.trim(), trade: f.trade.value, wage: Math.round(+f.wage.value), phone: f.phone.value.trim(), joined: TODAY, from: f.from.value.trim(), ...(f.photo.value ? { photo: f.photo.value } : {}) });
       addRec('assignments', { id: newId('AS'), wid: w.id, pid: f.pid.value, from: TODAY, to: null });
       commit(`New worker – ${w.name}`); done('Worker added');
     },
@@ -1430,6 +1499,7 @@
       <button data-go="#/attendance"><span class="qa-ic purple">${icon('hardhat', 24)}</span>${t('Mark Attendance')}</button><button data-go="#/new/supplier-payment"><span class="qa-ic green">${icon('truck', 24)}</span>${t('Pay Supplier')}</button>
       <button data-go="#/new/worker-payment"><span class="qa-ic orange">${icon('users', 24)}</span>${t('Pay Worker')}</button><button data-go="#/reports"><span class="qa-ic purple">${icon('reports', 24)}</span>${t('View Reports')}</button></div>`, { title: t('Quick Actions') }),
     'close-sheet': () => closeSheet(),
+    'funds-tab': (el) => { ui.fundsTabPid = el.dataset.pid; ui.fundsTab = el.dataset.v; render({ keepScroll: true }); },
     'mem-mark': (el) => {
       const { pid, d: date, w: wid, v: status } = el.dataset; const w = worker(wid); const wage = status === 'present' ? w.wage : 0;
       const ex = attOn(wid, pid, date); if (ex && ex.status === status) return;
@@ -1453,11 +1523,23 @@
         <div class="form-actions"><button type="button" class="btn ghost" data-act="close-sheet">${t('Cancel')}</button><button type="submit" class="btn primary">${t('Save client')}</button></div></form>`, { title: t('Add Client'), cls: 'sheet-form' });
       setTimeout(() => { const n = document.querySelector('#sheet [name="cname"]'); if (n) n.focus(); }, 250);
     },
-    'cat-add': () => {
+    'mat-add': (el) => {
+      const f = el.closest('form'); const sid = f && f.sid ? f.sid.value : '';
+      const groups = [['Cement', t('Cement')], ['Sand', t('Sand')], ['Metal', t('Metal')], ['Steel', t('Steel')], ['Bricks', t('Bricks')], ['Tiles', t('Tiles')], ['Wood', t('Wood')], ['Other', t('Other')]];
+      openSheet(`<form class="form" data-sheet="mat" novalidate>
+        ${field(t('Material name') + ' *', inp('mname', 'text', '', 'required maxlength="50" autocomplete="off" placeholder="e.g. White cement, PVC pipe 4 inch"'))}
+        <div class="two">${field(t('Unit') + ' *', sel('munit', MAT_UNITS.map((u) => [u, u]), 'Nos'))}${field(t('Rate') + ' (₹) *', inp('mrate', 'number', '', 'required min="0.01" step="any" inputmode="decimal" placeholder="Per unit"'))}</div>
+        <div class="two">${field(t('Type'), sel('mgroup', groups, 'Other'))}${field(t('Usual supplier'), sel('msup', db.suppliers.map((x) => [x.id, x.name]), sid))}</div>
+        <div class="form-err" role="alert"></div>
+        <div class="form-actions"><button type="button" class="btn ghost" data-act="close-sheet">${t('Cancel')}</button><button type="submit" class="btn primary">${t('Add material')}</button></div></form>`, { title: t('Add new material'), cls: 'sheet-form' });
+      setTimeout(() => { const n = document.querySelector('#sheet [name="mname"]'); if (n) n.focus(); }, 250);
+    },
+    'cat-add': (el) => {
+      const exp = !!(el && el.closest('form[data-form="expense"]'));
       openSheet(`<form class="form" data-sheet="cat" novalidate>
         ${field(t('Category name') + ' *', inp('catname', 'text', '', 'required maxlength="40" autocomplete="off" placeholder="e.g. Interior works, Landscaping"'), 'Added to the budget of every site and to the expense categories.')}
         <div class="form-err" role="alert"></div>
-        <div class="form-actions"><button type="button" class="btn ghost" data-act="close-sheet">${t('Cancel')}</button><button type="submit" class="btn primary">${t('Add category')}</button></div></form>`, { title: t('Add budget category'), cls: 'sheet-form' });
+        <div class="form-actions"><button type="button" class="btn ghost" data-act="close-sheet">${t('Cancel')}</button><button type="submit" class="btn primary">${t('Add category')}</button></div></form>`, { title: exp ? t('Add new category') : t('Add budget category'), cls: 'sheet-form' });
       setTimeout(() => { const n = document.querySelector('#sheet [name="catname"]'); if (n) n.focus(); }, 250);
     },
     'supplier-add': (el) => { saveDraft(el.closest('form')); go('#/new/supplier?return=1'); },
@@ -1537,6 +1619,8 @@
     if (el.dataset.act && ACT[el.dataset.act]) return ACT[el.dataset.act](el, e);
     if (el.dataset.actChange === 'att-reload') { const f = el.closest('form'); ui.attSite = f.pid.value; history.replaceState(null, '', `#/attendance?site=${f.pid.value}&date=${f.date.value}`); render(); return; }
     if (el.dataset.attach !== undefined) return handleAttach(el);
+    if (el.dataset.wphoto !== undefined) return handleWorkerPhoto(el);
+    if (el.dataset.actChange === 'wages-reload') { const f = el.closest('form'); if (el.value) replaceTo(`#/wages?site=${f.pid.value}&date=${el.value}`); return; }
     if (el.dataset.memdate) { if (el.value) { ui.memPid = el.dataset.memdate; ui.memDate = el.value; render({ keepScroll: true }); } return; }
     if (el.dataset.docpick !== undefined) return handleDocPick(el);
     if (el.dataset.bind && el.type !== 'search') { ui[el.dataset.bind] = el.value; if (el.dataset.bind === 'fundsSite') ui.fundsPay = null; render({ keepScroll: true }); return; }
@@ -1582,6 +1666,20 @@
       }
       toast(`${c.name} added and selected`);
     },
+    mat(f) {
+      const err = required(f, ['mname', 'mrate']); if (err) return formError(f, err);
+      const name = f.mname.value.trim().replace(/\s+/g, ' '); const rate = Math.round(+f.mrate.value * 100) / 100;
+      if (!(rate > 0)) return formError(f, 'Enter the rate per unit.');
+      if (SEED.materials.some((m) => m.name.toLowerCase() === name.toLowerCase() || m.short.toLowerCase() === name.toLowerCase())) return formError(f, 'This material already exists.');
+      const m = { id: 'mx' + Date.now().toString(36), name, short: name, ml: name, group: f.mgroup.value, unit: f.munit.value, supplier: f.msup.value, rate, lots: [], custom: true };
+      (overlay.mats ||= []).push(m); touched.push(m.id); commit(`New material – ${name} (${m.unit})`); closeSheet();
+      const mf = document.querySelector('form[data-form="material"]');
+      if (mf) {
+        mf.mat.add(new Option(`${m.name} (${m.unit})`, m.id)); mf.mat.value = m.id; mf.mat.dispatchEvent(new Event('change', { bubbles: true }));
+        mf.mat.classList.add('flash'); setTimeout(() => mf.mat.classList.remove('flash'), 1600);
+      }
+      toast(`“${name}” added and selected`);
+    },
     cat(f) {
       const err = required(f, ['catname']); if (err) return formError(f, err);
       const name = f.catname.value.trim().replace(/\s+/g, ' ');
@@ -1589,6 +1687,13 @@
       const ct = { id: 'cx' + Date.now().toString(36), en: name, ml: name, share: 0, color: CAT_COLORS[(overlay.cats || []).length % CAT_COLORS.length], custom: true };
       (overlay.cats ||= []).push(ct); touched.push(ct.id); commit(`New budget category – ${name}`); closeSheet();
       const sf = document.querySelector('form[data-form="site"]'); const list = sf && sf.querySelector('[data-catlist]');
+      const ef = document.querySelector('form[data-form="expense"]');
+      if (ef) { // Add Expense: put it before the Materials / Labour entries and select it
+        const o = new Option(name, ct.id); const before = [...ef.cat.options].find((x) => x.value === 'materials');
+        ef.cat.add(o, before || null); ef.cat.value = ct.id; ef.cat.dispatchEvent(new Event('change', { bubbles: true }));
+        ef.cat.classList.add('flash'); setTimeout(() => ef.cat.classList.remove('flash'), 1600);
+        return toast(`“${name}” added and selected`);
+      }
       if (list) {
         list.insertAdjacentHTML('beforeend', catField(ct, null)); const inp2 = sf['b_' + ct.id];
         const more = sf.querySelector('.more-fs'); if (more) more.open = true;
@@ -1684,6 +1789,22 @@
         <button data-act="doc-del" data-id="${d.id}" class="danger">${icon('trash', 20)}<span>${t('Delete')}</span></button></div>`;
     app.appendChild(el);
   }
+  // worker photo: centre-cropped square, 192 px JPEG (about 10 KB), so it can live with the worker record
+  function handleWorkerPhoto(input) {
+    const file = input.files && input.files[0]; if (!file) return;
+    const img = new Image(); const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const side = Math.min(img.width, img.height); const N = 192; const c = document.createElement('canvas'); c.width = N; c.height = N;
+      c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, N, N);
+      const data = c.toDataURL('image/jpeg', 0.72); URL.revokeObjectURL(url);
+      const wid = input.dataset.wphoto;
+      if (wid) { editRec('workers', wid, { photo: data }); commit(`Photo updated – ${worker(wid).name}`); render({ keepScroll: true }); toast('Photo saved'); return; }
+      const f = input.closest('form'); f.photo.value = data; const pv = f.querySelector('.wp-prev'); pv.src = data; pv.hidden = false;
+      f.querySelector('.wp-attach span').textContent = 'Photo added · tap to change';
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); toast('Could not read that image'); };
+    img.src = url;
+  }
   function handleAttach(input) {
     const file = input.files && input.files[0]; if (!file) return;
     const f = input.closest('form'); const img = new Image(); const url = URL.createObjectURL(file);
@@ -1720,6 +1841,7 @@
       case 'workers': v = vWorkers(); break;
       case 'worker': v = vWorker(r.parts[1]); break;
       case 'attendance': v = fAttendance(r.q); break;
+      case 'wages': v = fWages(r.q); break;
       case 'suppliers': v = vSuppliers(); break;
       case 'supplier': v = vSupplier(r.parts[1]); break;
       case 'people': v = vPeople(); break;
@@ -1739,13 +1861,14 @@
     if (keepScroll && key === lastRoute) sc2.scrollTop = prevTop;
     lastRoute = key;
     if (r.name === 'new' || r.name === 'edit') { const f = app.querySelector('form[data-form]'); if (f && !restoreDraft(f, key) && FORM_UPDATE[f.dataset.form]) FORM_UPDATE[f.dataset.form](f); }
-    if (r.name === 'attendance') attSummary();
+    if (r.name === 'attendance' || r.name === 'wages') attSummary();
     document.querySelectorAll('.side [data-go]').forEach((a) => a.classList.toggle('on', a.dataset.go === '#/' + r.parts.join('/')));
   }
   window.addEventListener('hashchange', () => {
     if (goingBack) depth = Math.max(0, depth - 1); else if (!replacing) depth++;
     goingBack = false; replacing = false; closeSheet(); closeViewer();
     if (!/^#\/site\/[^/]+\/labour/.test(location.hash)) ui.memDate = null; // the Members tab opens on today
+    if (!/^#\/site\/[^/]+\/funds/.test(location.hash)) ui.fundsTab = null; // Funds opens on Client Income; loans show only when tapped
     render();
   });
 
@@ -1758,7 +1881,75 @@
   scheduleSync();
   DOCS.init().then((l) => { if (l.length && /^#\/site\//.test(location.hash)) render({ keepScroll: true }); });
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => { /* not available in this context */ }));
+    // keep phones on the latest version: check for an update on open and whenever the app comes back to the screen,
+    // then switch over (straight away on ordinary screens; with a tap when a form or sheet is open, so nothing typed is lost)
+    const hadController = !!navigator.serviceWorker.controller; let reloading = false;
+    const busy = () => /^#\/(new\/|edit\/|wages|attendance)/.test(location.hash) || !!document.getElementById('sheet');
+    const applyUpdate = () => { if (!reloading) { reloading = true; location.reload(); } };
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloading) return;
+      if (!busy()) return applyUpdate();
+      const bar = document.createElement('button'); bar.className = 'update-bar'; bar.type = 'button';
+      bar.innerHTML = `${icon('refresh', 16)} A new version is ready · <b>Tap to update</b>`; bar.onclick = applyUpdate;
+      (document.querySelector('.phone') || document.body).appendChild(bar);
+    });
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').then((reg) => {
+      const check = () => reg.update().catch(() => {});
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+      window.addEventListener('online', check); setInterval(check, 30 * 60 * 1000);
+    }).catch(() => { /* not available in this context */ }));
   }
+  // ---------- dropdown picker ----------
+  // Phones draw their own large list for <select>, which the app cannot style. Tapping a dropdown opens this
+  // smaller-text list instead. The <select> stays in the form (keyboard, values and change events work as before).
+  let picker = null;
+  function selectAt(x, y) {
+    const top = document.elementFromPoint(x, y); if (!top || (picker && picker.contains(top))) return null;
+    return [...document.querySelectorAll('select')].find((s) => {
+      if (s.disabled || !s.offsetParent) return false; const r = s.getBoundingClientRect();
+      return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom && top.contains(s);
+    }) || null;
+  }
+  function closePicker(back) {
+    if (!picker) return; const s = picker._select; picker.classList.remove('open');
+    const el = picker; picker = null; setTimeout(() => el.remove(), 180); if (back && s) s.focus({ preventScroll: true });
+  }
+  function openPicker(s) {
+    closePicker();
+    const lbl = (s.closest('.field') && s.closest('.field').querySelector('.lbl')) || null;
+    const title = (lbl ? lbl.textContent : s.getAttribute('aria-label') || '').replace(/\*/g, '').trim();
+    const opts = [...s.options];
+    const wrap = document.createElement('div'); wrap.className = 'picker'; wrap._select = s;
+    wrap.innerHTML = `<div class="pk-bd" data-pk="close"></div><div class="pk-panel" role="dialog" aria-modal="true" aria-label="${esc(title || 'Choose')}">
+      <div class="pk-head"><b>${esc(title || 'Choose')}</b><button type="button" class="pk-x" data-pk="close" aria-label="Close">${icon('x', 18)}</button></div>
+      ${opts.length > 8 ? `<div class="pk-search">${icon('search', 16)}<input type="search" placeholder="Search" aria-label="Search the list"></div>` : ''}
+      <div class="pk-list" role="listbox">${opts.map((o, i) => `<button type="button" role="option" class="pk-opt${o.selected ? ' on' : ''}" data-i="${i}" aria-selected="${o.selected}" ${o.disabled ? 'disabled' : ''}><span>${esc(o.text)}</span>${o.selected ? icon('check', 16) : ''}</button>`).join('')}</div></div>`;
+    (document.querySelector('.phone') || document.body).appendChild(wrap); picker = wrap;
+    requestAnimationFrame(() => wrap.classList.add('open'));
+    const on = wrap.querySelector('.pk-opt.on'); const lst = wrap.querySelector('.pk-list');
+    if (on) lst.scrollTop = Math.max(0, on.offsetTop - (lst.clientHeight - on.offsetHeight) / 2); // scroll only the list, never the screen behind it
+    (on || wrap.querySelector('.pk-opt:not([disabled])') || wrap.querySelector('.pk-x')).focus({ preventScroll: true });
+    wrap.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-pk="close"], .pk-opt'); if (!b) return;
+      if (b.dataset.pk) return closePicker(true);
+      const i = +b.dataset.i; if (s.selectedIndex !== i) { s.selectedIndex = i; s.dispatchEvent(new Event('change', { bubbles: true })); }
+      closePicker(true);
+    });
+    const q = wrap.querySelector('.pk-search input');
+    if (q) q.addEventListener('input', () => { const v = q.value.trim().toLowerCase(); wrap.querySelectorAll('.pk-opt').forEach((b) => { b.hidden = v && !b.textContent.toLowerCase().includes(v); }); });
+    wrap.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); closePicker(true); }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const list = [...wrap.querySelectorAll('.pk-opt:not([hidden]):not([disabled])')]; const k = list.indexOf(document.activeElement);
+        const n = list[Math.max(0, Math.min(list.length - 1, k + (e.key === 'ArrowDown' ? 1 : -1)))]; if (n) { e.preventDefault(); n.focus(); }
+      }
+    });
+  }
+  // pointer taps on a dropdown open the picker (keyboard users keep the normal dropdown)
+  document.addEventListener('click', (e) => {
+    if (!e.isTrusted || e.detail === 0) return; const s = selectAt(e.clientX, e.clientY); if (!s) return;
+    e.preventDefault(); e.stopPropagation(); openPicker(s);
+  }, true);
+  window.addEventListener('hashchange', () => closePicker());
   window.CF = { db: () => db, projectStats, pnl, costs, reportDef }; // for inspection in DevTools
 })();
