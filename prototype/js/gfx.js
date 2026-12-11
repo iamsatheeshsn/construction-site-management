@@ -41,6 +41,8 @@
     barchart: 'M4 20h16M7 16v-5M12 16V7M17 16v-8',
     trophy: 'M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3',
     up: 'M12 19V5M5 12l7-7 7 7',
+    share: 'M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M16 6l-4-4-4 4M12 2v13',
+    trash: 'M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15M10 11v6M14 11v6',
     down: 'M12 5v14M19 12l-7 7-7-7',
     alert: 'M12 3 2 20h20zM12 10v4M12 17h.01',
     hardhat: 'M2 18h20M4 18v-3a8 8 0 0 1 16 0v3M10 7V5h4v2M10 7v5M14 7v5',

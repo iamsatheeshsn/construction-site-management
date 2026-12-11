@@ -55,8 +55,7 @@
   const categories = [
     { id: 'materials', en: 'Materials', ml: 'സാമഗ്രികൾ', share: 0.52, color: '#2F6BFF' },
     { id: 'labour', en: 'Labour', ml: 'കൂലി', share: 0.34, color: '#F59E0B' },
-    { id: 'transport', en: 'Transportation', ml: 'ഗതാഗതം', share: 0.04, color: '#8B5CF6' },
-    { id: 'equipment', en: 'Equipment Rental', ml: 'ഉപകരണ വാടക', share: 0.04, color: '#14B8A6' },
+    { id: 'transport', en: 'Equipment & Transportation', ml: 'ഉപകരണങ്ങളും ഗതാഗതവും', share: 0.08, color: '#8B5CF6' },
     { id: 'misc', en: 'Miscellaneous', ml: 'മറ്റുള്ളവ', share: 0.06, color: '#EC4899' },
   ];
 
@@ -352,7 +351,7 @@
     const jcbHrs = between(8, 14);
     payments.push({ id: nid('PY'), pid: p.id, date: addDays(p.start, 1), amount: jcbHrs * 1400, kind: 'expense', cat: 'equipment', desc: `JCB – foundation excavation (${jcbHrs} hrs @ ₹1,400)`, mode: 'Cash', paidBy: 'p1' });
     for (const cat of ['transport', 'equipment', 'misc']) {
-      const share = categories.find((c) => c.id === cat).share;
+      const share = { transport: 0.04, equipment: 0.04, misc: 0.06 }[cat];
       const target = finalCost(p) * share;
       let cum = payments.filter((x) => x.pid === p.id && x.cat === cat).reduce((s, x) => s + x.amount, 0);
       for (let d = addDays(p.start, between(3, 6)); d <= end; d = addDays(d, between(4, 8))) {
@@ -510,6 +509,30 @@
     for (const [k, v] of Object.entries(BUDGET_SPLIT)) projectBudgets[p.id][k] = roundTo(p.budget * v, 1000);
     const diff = p.budget - Object.values(projectBudgets[p.id]).reduce((s, v) => s + v, 0);
     projectBudgets[p.id].materials += diff;
+    projectBudgets[p.id].transport += projectBudgets[p.id].equipment; delete projectBudgets[p.id].equipment;
+  }
+
+  // ---------- equipment & transport: who was paid ----------
+  // One regular driver / hire firm per vehicle or machine, as a small builder in Kollam would use.
+  const HIRE = [
+    [/^Tipper/, 'Tipper lorry', 'Shibu K. (driver)', 'KL-02 BC 4417 · 94471 30982'],
+    [/^Pickup van/, 'Pickup van', 'Anoop R. (driver)', 'KL-02 AR 7720 · 95265 11843'],
+    [/^Lorry hire/, 'Lorry', 'Vinod Kumar (driver)', 'KL-02 Y 3186 · 94472 60518'],
+    [/^Autorickshaw/, 'Goods autorickshaw', 'Saji (driver)', 'KL-02 AL 9054 · 97455 20871'],
+    [/^Mini lorry/, 'Mini lorry', 'Biju Thomas (driver)', 'KL-02 BH 2260 · 90483 77215'],
+    [/^JCB/, 'JCB backhoe loader', 'Rajan – Kollam Earth Movers', 'KL-02 BA 6631 · 94470 56123'],
+    [/^Concrete mixer/, 'Concrete mixer & vibrator', 'Ganapathy Rentals, Kottiyam', '94963 40712'],
+    [/^Centering/, 'Centering & shuttering', "St. Antony's Centering Works, Kundara", '94474 81236'],
+    [/^Scaffolding/, 'Scaffolding', "St. Antony's Centering Works, Kundara", '94474 81236'],
+    [/^Tile cutter/, 'Tile cutter & grinder', 'Ganapathy Rentals, Kottiyam', '94963 40712'],
+    [/^Water pump/, 'Water pump', 'Ganapathy Rentals, Kottiyam', '94963 40712'],
+    [/^Drilling/, 'Drilling machine & breaker', 'Ganapathy Rentals, Kottiyam', '94963 40712'],
+  ];
+  for (const pay of payments) {
+    if (pay.cat !== 'transport' && pay.cat !== 'equipment') continue;
+    pay.cat = 'transport';
+    const h = HIRE.find(([re]) => re.test(pay.desc));
+    if (h) { pay.vehicle = h[1]; pay.paidTo = h[2]; pay.paidToInfo = h[3]; }
   }
 
   const data = {

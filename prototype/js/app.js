@@ -6,6 +6,8 @@
   const { icon, house, material: matImg, logo, avatar, sitePhoto, splashPhoto, face, skyline, statusBar } = window.GFX;
   const t = window.I18N.t;
   const SEED = window.CF_SEED;
+  const BASE_CATS = SEED.categories.slice();
+  const CAT_COLORS = ['#0EA5E9', '#F97316', '#84CC16', '#A855F7', '#EF4444', '#14B8A6', '#EAB308', '#6366F1'];
   const KEY = 'cf-proto-v1';
   const TODAY = SEED.DATA_DATE; // demo clock: the data is recorded up to this date
   const app = document.getElementById('app');
@@ -41,6 +43,7 @@
   function saveOverlay() { try { localStorage.setItem(KEY, JSON.stringify(overlay)); } catch (e) { toast('Storage is full: this change is kept until you reload'); } }
   const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a._ts || 0) - (b._ts || 0));
   function buildDb() {
+    SEED.categories = BASE_CATS.concat(overlay.cats || []);
     db = {};
     for (const tb of TABLES) db[tb] = SEED[tb].map((r) => ({ ...r }));
     db.projectBudgets = JSON.parse(JSON.stringify(SEED.projectBudgets));
@@ -51,6 +54,8 @@
         const r = db[tb].find((x) => x.id === id); if (r) Object.assign(r, f);
       }
     }
+    for (const p of db.payments) { if (p.cat === 'equipment') p.cat = 'transport'; if (p.kind === 'expense') { delete p.funding; p.common = true; } } // expenses use the common project fund
+    for (const b of Object.values(db.projectBudgets)) if ('equipment' in b) { b.transport = (b.transport || 0) + b.equipment; delete b.equipment; }
     for (const tb of ['materialReceipts', 'attendance', 'payments', 'adjustments', 'receipts']) db[tb].sort(byDate);
     ver++; memo.clear();
   }
@@ -106,11 +111,11 @@
   // ================= calculations =================
   function costs(pid, range) {
     return M(`costs:${pid}:${rk(range)}`, () => {
-      const c = { materials: 0, labour: 0, transport: 0, equipment: 0, misc: 0 };
+      const c = Object.fromEntries(SEED.categories.map((ct) => [ct.id, 0]));
       for (const m of byP('materialReceipts', pid)) if (inRange(m.date, range)) c.materials += m.amount;
       for (const a of byP('attendance', pid)) if (inRange(a.date, range)) c.labour += a.wage;
-      for (const p of byP('payments', pid)) if (p.kind === 'expense' && inRange(p.date, range)) c[p.cat] += p.amount;
-      c.total = c.materials + c.labour + c.transport + c.equipment + c.misc;
+      for (const p of byP('payments', pid)) if (p.kind === 'expense' && inRange(p.date, range)) c[p.cat] = (c[p.cat] || 0) + p.amount;
+      c.total = sum(Object.values(c));
       return c;
     });
   }
@@ -233,7 +238,7 @@
       if (p.kind === 'salary') { const k = p.pid + p.date; (wages[k] ||= { date: p.date, ts: p._ts, pid: p.pid, n: 0, amount: 0, id: p.id }); wages[k].n++; wages[k].amount += p.amount; continue; }
       const title = p.kind === 'supplier' ? 'Supplier Payment' : p.kind === 'advance' ? 'Salary Advance' : catName(p.cat);
       const sub = p.kind === 'supplier' ? supplier(p.sid).name : p.kind === 'advance' ? worker(p.wid).name : p.desc;
-      items.push({ date: p.date, ts: p._ts, id: p.id, icon: p.kind === 'supplier' ? 'truck' : p.kind === 'advance' ? 'user' : p.cat === 'equipment' ? 'wrench' : p.cat === 'transport' ? 'truck' : 'receipt', tone: 'orange', title, sub, amount: -p.amount, pid: p.pid, go: `#/payment/${p.id}` });
+      items.push({ date: p.date, ts: p._ts, id: p.id, icon: p.kind === 'supplier' ? 'truck' : p.kind === 'advance' ? 'user' : p.cat === 'transport' ? 'truck' : 'receipt', tone: 'orange', title, sub, amount: -p.amount, pid: p.pid, go: `#/payment/${p.id}` });
     }
     for (const w of Object.values(wages)) items.push({ date: w.date, ts: w.ts, id: w.id, icon: 'users', tone: 'purple', title: 'Weekly Wages', sub: `${w.n} worker${w.n > 1 ? 's' : ''} paid`, amount: -w.amount, pid: w.pid, go: `#/site/${w.pid}/labour` });
     items.sort((a, b) => (a.date > b.date ? -1 : a.date < b.date ? 1 : (b.ts || 0) - (a.ts || 0)));
@@ -385,29 +390,32 @@
   }
   function unlock() { sessionStorage.setItem('cf-unlocked', '1'); depth = 0; replaceTo('#/home'); }
 
+  // the same five actions, in the same order, on Home and inside every project
+  const quickRow = (pid) => { const q = pid ? `?site=${pid}` : ''; return `<div class="qa qa5" role="toolbar" aria-label="${t('Quick Actions')}">
+      <button data-go="#/new/site"><span class="qa-ic navy">${icon('sites', 22)}</span>${t('Add Site')}</button>
+      <button data-go="#/new/receipt${q}"><span class="qa-ic green">${icon('rupee', 22)}</span>${t('Receive Funds')}</button>
+      <button data-go="#/new/expense${q}"><span class="qa-ic blue">${icon('receipt', 22)}</span>${t('Add Expense')}</button>
+      <button data-go="#/new/material${q}"><span class="qa-ic orange">${icon('cart', 22)}</span>${t('Add Material')}</button>
+      ${pid ? `<button data-act="open-report" data-tab="site" data-site="${pid}">` : '<button data-go="#/reports">'}<span class="qa-ic purple">${icon('reports', 22)}</span>${t('View Reports')}</button></div>`; };
   function vHome() {
-    const s = portfolio(); const notes = notifications().length; const act = activeProjects();
-    const tile = (ic, label, val, tone) => `<div class="st"><span class="st-ic ${tone}">${icon(ic, 22)}</span><div><b>${val}</b><span>${t(label)}</span></div></div>`;
+    const notes = notifications().length;
+    const list = activeProjects().concat(db.projects.filter((p) => p.status === 'completed'));
+    const tile = (p) => {
+      const done = p.status === 'completed';
+      return `<button class="pgrid-card" data-go="#/site/${p.id}" aria-label="${esc(p.name)}, ${done ? t('Completed') : p.progress + '% ' + t('Complete')}">${sitePhoto(p, { building: !done })}
+        <span class="pill ${done ? 'done' : 'act'}">${t(done ? 'Completed' : 'Active')}</span>
+        <span class="pgrid-ov"><b>${esc(p.name)}</b><span>${done ? t('Completed') : `${p.progress}% ${t('Complete')}`}</span>${bar(p.progress, '#4CC21F', true)}</span></button>`;
+    };
     return {
-      nav: 'home', html: `<div class="hdr hdr-home">
+      nav: 'home', html: `<div class="hdr hdr-home hdr-slim">
         <div class="tb"><button class="icon-btn w" data-go="#/more" aria-label="Menu">${icon('menu')}</button><div class="tb-title"></div>
         <div class="tb-actions"><span data-syncslot>${syncChip()}</span><button class="icon-btn w bell" data-go="#/notifications" aria-label="Notifications, ${notes} new">${icon('bell')}${notes ? `<span class="badge">${notes}</span>` : ''}</button></div></div>
-        <h1 class="hello">${t('Hello')}, Satheesh <span class="wave" aria-hidden="true">👋</span></h1><p class="sub-w">${t('Manage your construction business')}</p>
-        <div class="sumcard">
-          ${tile('wallet', 'Total Budget', inrK(s.budget), 'c-blue')}${tile('pie', 'Total Spent', inrK(s.cost), 'c-amber')}
-          ${tile('bag', 'Available', inrK(s.available), 'c-green')}
-          <div class="st">${ring(s.progress, 46, 6)}<div><b>${s.progress}%</b><span>${t('Progress')}</span></div></div>
-        </div><p class="sum-note">Across ${s.count} active sites · as of ${dFmt(TODAY)}</p></div>
+        <h1 class="hello">${t('Hello')}, Satheesh <span class="wave" aria-hidden="true">👋</span></h1><p class="sub-w">${t('Manage your construction business')}</p></div>
       <div class="body">
-        <div class="carousel" aria-label="Active sites">${act.map((p) => `<button class="feat" data-go="#/site/${p.id}">${sitePhoto(p, { building: true })}
-          <span class="feat-ov"><span class="feat-txt"><b>${esc(p.name)}</b><span>${p.progress}% ${t('Complete')}</span>${bar(p.progress, '#4CC21F', true)}</span><span class="go-c">${icon('chevron', 18)}</span></span></button>`).join('')}</div>
+        ${sectionHead(t('Projects'), `<button class="link" data-go="#/sites">${t('View All')} ${icon('chevron', 14)}</button>`)}
+        <div class="pgrid" aria-label="Projects">${list.map(tile).join('')}</div>
         ${sectionHead(t('Quick Actions'), `<button class="link" data-act="fab">${t('View All')} ${icon('chevron', 14)}</button>`)}
-        <div class="qa">
-          <button data-go="#/new/material"><span class="qa-ic orange">${icon('cart', 26)}</span>${t('Add Material')}</button>
-          <button data-go="#/new/expense"><span class="qa-ic blue">${icon('receipt', 26)}</span>${t('Add Expense')}</button>
-          <button data-go="#/new/receipt"><span class="qa-ic green">${icon('rupee', 26)}</span>${t('Receive Funds')}</button>
-          <button data-go="#/reports"><span class="qa-ic purple">${icon('reports', 26)}</span>${t('View Reports')}</button>
-        </div>
+        ${quickRow()}
         ${sectionHead(t('Recent Activity'), `<button class="link" data-go="#/activity">${t('View All')}</button>`)}
         <div class="card list">${activity(null, 5).map(actItem).join('')}</div>
       </div>`,
@@ -432,11 +440,11 @@
   }
 
   // ---------- project detail ----------
-  const SITE_TABS = [['overview', 'Overview'], ['materials', 'Materials'], ['expenses', 'Expenses'], ['funds', 'Funds'], ['labour', 'Labour'], ['budget', 'Budget'], ['pnl', 'Profit & Loss']];
+  const SITE_TABS = [['overview', 'Overview'], ['docs', 'Documents'], ['materials', 'Materials'], ['expenses', 'Expenses'], ['funds', 'Funds'], ['labour', 'Members'], ['budget', 'Budget'], ['pnl', 'Profit & Loss']];
   function vSite(id, tab = 'overview') {
     const p = proj(id); if (!p) return vNotFound();
     const s = projectStats(id); const done = p.status === 'completed';
-    const body = { overview: siteOverview, materials: siteMaterials, expenses: siteExpenses, funds: siteFunds, labour: siteLabour, budget: siteBudget, pnl: sitePnl }[tab] || siteOverview;
+    const body = { overview: siteOverview, docs: siteDocs, materials: siteMaterials, expenses: siteExpenses, funds: siteFunds, labour: siteLabour, budget: siteBudget, pnl: sitePnl }[tab] || siteOverview;
     return {
       nav: 'sites', html: `<div class="hero">${sitePhoto(p, { building: !done })}<div class="hero-bar"><button class="icon-btn glass" data-act="back" aria-label="Back">${icon('back')}</button><h1>${t('Project Details')}</h1><button class="icon-btn glass" data-act="site-menu" data-id="${id}" aria-label="Site options">${icon('more', 20)}</button></div>
         <span class="pill ${done ? 'done' : 'act'} hero-pill">${t(done ? 'Completed' : 'Active')}</span></div>
@@ -446,7 +454,8 @@
           <div class="pd-dates"><span>${icon('calendar', 18)}<span><small>${t('Start')}</small><b>${dFmt(p.start)}</b></span></span><span>${icon('calendar', 18)}<span><small>${t(done ? 'Completed on' : 'Expected')}</small><b>${dFmt(done ? p.actualEnd : p.expectedEnd)}</b></span></span></div>
           <div class="pd-tiles"><span class="tile">${icon('target', 18)}<span><small>${t('Budget')}</small><b>${inr(p.budget)}</b></span></span><span class="tile">${icon('pie', 18)}<span><small>${t('Spent')}</small><b>${inr(s.cost)}</b></span></span></div>
         </div>
-        <div class="tabs" role="tablist">${SITE_TABS.map(([k, l]) => `<button role="tab" aria-selected="${k === tab}" class="${k === tab ? 'on' : ''}" data-act="site-tab" data-v="#/site/${id}/${k}">${t(l)}</button>`).join('')}</div>
+        <div class="card qa-card">${quickRow(id)}</div>
+        <div class="tabs" role="tablist">${SITE_TABS.map(([k, l]) => `<button role="tab" aria-selected="${k === tab}" class="${k === tab ? 'on' : ''}" data-act="site-tab" data-v="#/site/${id}/${k}">${t(l)}${k === 'docs' && DOCS.list(id).length ? ` <span class="tab-n">${DOCS.list(id).length}</span>` : ''}</button>`).join('')}</div>
         ${body(p, s)}
       </div>`,
     };
@@ -459,9 +468,12 @@
   }
   function siteOverview(p, s) {
     const pts = monthlyCumulative(p.id).slice(-8);
-    return `<div class="card">${sectionHead('Spend to date')}${pts.length && pts[pts.length - 1].v ? areaChart(pts, { budget: p.budget }) : empty('No costs recorded yet.', 'trend')}</div>
+    const cl = person(p.client);
+    return `${p.desc ? `<div class="card">${sectionHead(t('About this project'))}<p class="pre">${esc(p.desc)}</p></div>` : ''}<div class="card">${sectionHead('Spend to date')}${pts.length && pts[pts.length - 1].v ? areaChart(pts, { budget: p.budget }) : empty('No costs recorded yet.', 'trend')}</div>
       <div class="card">${kv([
-        ['Client', `<a href="#/person/${p.client}">${esc(person(p.client).name)}</a>`],
+        ['Client', `<a href="#/person/${p.client}">${esc(cl.name)}</a>`],
+        cl.phone && [t('Client phone'), `<a href="tel:${esc(cl.phone.replace(/[^\d+]/g, ''))}">${esc(cl.phone)}</a>`],
+        (cl.address || cl.place) && [t('Client address'), `<span class="pre">${esc(cl.address || cl.place)}</span>`],
         ['Contract value', inr(p.contract)], ['Built-up area', `${num(p.area)} sqft`],
         ['Funds received', inr(s.received)], ['Funds available', inr(s.available), 'hl'],
         ['Supplier dues', inr(s.supDue)], ['Wages due', inr(s.wageDue)],
@@ -482,20 +494,20 @@
       <button class="btn green block" data-go="#/new/material?site=${p.id}">${icon('plus', 20)} ${t('Add Material Receipt')}</button>`;
   }
   function payItem(pay) {
-    const who = pay.kind === 'supplier' ? supplier(pay.sid).name : pay.wid ? worker(pay.wid).name : '';
+    const who = pay.kind === 'supplier' ? supplier(pay.sid).name : pay.wid ? worker(pay.wid).name : pay.paidTo || '';
     const title = pay.kind === 'supplier' ? 'Supplier payment' : pay.kind === 'salary' ? 'Wages' : pay.kind === 'advance' ? 'Advance' : catName(pay.cat);
-    return `<button class="li" data-go="#/payment/${pay.id}"><span class="li-ic tone-${pay.cat === 'labour' ? 'purple' : pay.kind === 'supplier' ? 'green' : 'orange'}">${icon(pay.cat === 'labour' ? 'users' : pay.kind === 'supplier' ? 'truck' : pay.cat === 'equipment' ? 'wrench' : pay.cat === 'transport' ? 'truck' : 'receipt', 20)}</span>
+    return `<button class="li" data-go="#/payment/${pay.id}"><span class="li-ic tone-${pay.cat === 'labour' ? 'purple' : pay.kind === 'supplier' ? 'green' : 'orange'}">${icon(pay.cat === 'labour' ? 'users' : pay.kind === 'supplier' ? 'truck' : pay.cat === 'transport' ? 'truck' : 'receipt', 20)}</span>
       <span class="li-main"><b>${esc(title)}${who ? ' – ' + esc(who) : ''}</b><span>${esc(pay.desc || '')}</span><span class="li-meta">${dFmt(pay.date)} · ${esc(pay.mode)} · ${fundNames(pay)}${pendingTag(pay.id)}</span></span><span class="li-amt">${inr(pay.amount)}</span></button>`;
   }
   const shortName = (n) => { const w = n.split(' '); return w[0] === 'Dr.' ? `${w[0]} ${w[1]}` : w[0]; };
-  const fundNames = (pay) => (pay.funding || []).map((f) => esc(shortName(person(f.person).name))).join(', ');
+  const fundNames = (pay) => (pay.common ? t('Project fund') : (pay.funding || []).map((f) => esc(shortName(person(f.person).name))).join(', '));
   function siteExpenses(p, s) {
     const f = ui.expFilter;
     const pays = byP('payments', p.id).filter((x) => f === 'all' || (f === 'materials' ? x.cat === 'materials' : x.cat === f)).slice().reverse();
     const c = s.costs;
     return `<div class="cat-grid">${SEED.categories.map((ct) => `<div class="cat-t"><i style="background:${ct.color}"></i><small>${catName(ct.id)}</small><b>${inrK(c[ct.id])}</b></div>`).join('')}</div>
       <p class="muted small">Costs incurred (materials received, wages earned, other expenses). The list below shows cash paid out.</p>
-      ${chips('exp-filter', [['all', t('All')], ['materials', t('Materials')], ['labour', t('Labour')], ['transport', 'Transport'], ['equipment', 'Equipment'], ['misc', 'Misc']], f)}
+      ${chips('exp-filter', [['all', t('All')]].concat(SEED.categories.map((ct) => [ct.id, ct.id === 'transport' ? t('Equip. & Transport') : catName(ct.id)])), f)}
       <div class="card list">${pays.slice(0, ui.expLimit).map(payItem).join('') || empty('No payments.')}</div>
       ${pays.length > ui.expLimit ? `<button class="btn ghost block" data-act="exp-more">Show more (${pays.length - ui.expLimit})</button>` : ''}
       <button class="btn green block" data-go="#/new/expense?site=${p.id}">${icon('plus', 20)} ${t('Add Expense')}</button>`;
@@ -506,29 +518,47 @@
       <span class="li-amt"><small>${t('Balance')}</small>${inr(f.balance)}</span></button>`;
   }
   function siteFunds(p, s) {
-    return `<div class="two"><div class="stat-card"><small>${t('Total Funds')}</small><b>${inr(s.received)}</b><span>Revenue ${inrK(s.revenue)} · Investment ${inrK(s.investment)}</span></div>
-      <div class="stat-card green"><small>${t('Available')}</small><b>${inr(s.available)}</b><span>Paid out ${inrK(s.paid)}</span></div></div>
-      ${sectionHead('Whose funds were used', `<button class="link" data-act="funds-site" data-v="${p.id}">${t('Fund Utilization')}</button>`)}
-      <div class="card list">${projectPeople(p.id).map((pr) => personRow(pr, p.id)).join('')}</div>
+    const rc = byP('receipts', p.id);
+    const people = projectPeople(p.id).map((pr) => { const r = rc.filter((x) => x.person === pr.id); return { pr, inc: sum(r.filter((x) => x.type === 'revenue'), (x) => x.amount), loan: sum(r.filter((x) => x.type !== 'revenue'), (x) => x.amount) }; }).sort((a, b) => b.inc + b.loan - a.inc - a.loan);
+    return `<div class="card total-amt"><small>${t('Total Amount')}</small><b>${inr(s.received)}</b>
+        <div class="ta-split"><span><i style="background:#2F6BFF"></i>${t('Income')}<b>${inr(s.revenue)}</b></span><span><i style="background:#4CC21F"></i>${t('Loan / own money')}<b>${inr(s.investment)}</b></span></div>
+        ${bar(pct(s.revenue, s.received), '#2F6BFF')}
+        <div class="ta-row"><span>Spent from project fund<b>${inr(s.paid)}</b></span><span>${t('Available')}<b class="${s.available >= 0 ? 'pos' : 'neg'}">${inr(s.available)}</b></span></div></div>
+      ${sectionHead('Money provided by each person', `<button class="link" data-act="funds-site" data-v="${p.id}">${t('Fund Utilization')}</button>`)}
+      <div class="card list">${people.map(({ pr, inc, loan }) => `<button class="li" data-go="#/person/${pr.id}">${face(pr.name, 40)}<span class="li-main"><b>${esc(pr.name)}</b><span>${esc(pr.role)}${inc ? ` · ${t('Income')} ${inrK(inc)}` : ''}${loan ? ` · ${t('Loan')} ${inrK(loan)}` : ''}</span></span><span class="li-amt"><small>${t('Provided')}</small>${inr(inc + loan)}</span></button>`).join('') || empty('No money received yet.', 'rupee')}</div>
       ${sectionHead('Money received')}
-      <div class="card list">${byP('receipts', p.id).slice().reverse().map(rcItem).join('')}</div>
+      <div class="card list">${rc.slice().reverse().map(rcItem).join('') || empty('No money received yet.', 'rupee')}</div>
       <button class="btn green block" data-go="#/new/receipt?site=${p.id}">${icon('plus', 20)} ${t('Receive Funds')}</button>`;
   }
   function rcItem(r) {
-    return `<div class="li static"><span class="li-ic tone-${r.type === 'revenue' ? 'blue' : 'green'}">${icon('rupee', 20)}</span><span class="li-main"><b>${esc(person(r.person).name)}</b><span>${r.type === 'revenue' ? t('Revenue') : t('Investment')} · ${esc(r.note || r.ref || '')}</span><span class="li-meta">${dFmt(r.date)} · ${esc(r.mode)}${pendingTag(r.id)}</span></span><span class="li-amt pos">+${inr(r.amount)}</span></div>`;
+    return `<div class="li static"><span class="li-ic tone-${r.type === 'revenue' ? 'blue' : 'green'}">${icon('rupee', 20)}</span><span class="li-main"><b>${esc(person(r.person).name)}</b><span>${r.type === 'revenue' ? t('Income') : t('Loan')} · ${esc(r.note || r.ref || '')}</span><span class="li-meta">${dFmt(r.date)} · ${esc(r.mode)}${pendingTag(r.id)}</span></span><span class="li-amt pos">+${inr(r.amount)}</span></div>`;
   }
   function siteLabour(p) {
-    const crew = crewOn(p.id, p.status === 'completed' ? p.actualEnd : TODAY);
-    const w = wageTotals(p.id);
-    const month = TODAY.slice(0, 7);
-    return `<div class="two"><div class="stat-card"><small>Wages earned</small><b>${inrK(w.earned)}</b><span>Paid ${inrK(w.paid)}</span></div><div class="stat-card orange"><small>${t('Wages due')}</small><b>${inr(w.due)}</b><span>${t('Advance balance')} ${inr(w.advBal)}</span></div></div>
-      ${sectionHead(p.status === 'completed' ? 'Final crew' : `Crew on site today`)}
-      <div class="card list">${crew.map((wk) => {
-        const a = attOn(wk.id, p.id, TODAY); const l = workerLedger(wk.id, p.id);
-        const md = sum(byP('attendance', p.id).filter((x) => x.wid === wk.id && x.date.startsWith(month)), (x) => (x.status === 'present' ? 1 : x.status === 'half' ? 0.5 : 0));
-        return `<button class="li" data-go="#/worker/${wk.id}">${face(wk.name, 40)}<span class="li-main"><b>${esc(wk.name)}</b><span>${esc(wk.trade)} · ${inr(wk.wage)}/day</span><span class="li-meta">${p.status === 'completed' ? `${num(l.days, 1)} days worked` : `${num(md, 1)} days in ${MONTHS[+month.slice(5) - 1]}`} · due ${inr(l.due)}</span></span>${p.status === 'completed' ? '' : statusPill(a)}</button>`;
-      }).join('') || empty('No crew assigned.', 'users')}</div>
-      ${p.status === 'completed' ? '' : `<button class="btn primary block" data-go="#/attendance?site=${p.id}">${t('Mark Attendance')}</button>`}`;
+    const done = p.status === 'completed'; const last = done ? p.actualEnd : TODAY;
+    const date = ui.memPid === p.id && ui.memDate ? ui.memDate : last;
+    const crew = crewOn(p.id, date); const w = wageTotals(p.id);
+    const rows = crew.map((wk) => ({ wk, a: attOn(wk.id, p.id, date), l: workerLedger(wk.id, p.id) }));
+    const cnt = (st) => rows.filter((r) => (st ? r.a && r.a.status === st : !r.a)).length;
+    const dayPay = sum(rows, (r) => (r.a ? r.a.wage : 0));
+    const label = date === TODAY ? `${t('Today')}, ${dShort(date)}` : dFmt(date);
+    return `<div class="card mem-head">
+        <div class="mem-date"><button class="icon-btn" data-act="mem-day" data-pid="${p.id}" data-d="${date}" data-v="-1" aria-label="Previous day" ${date <= p.start ? 'disabled' : ''}>${icon('back', 18)}</button>
+          <label class="mem-dl">${icon('calendar', 16)}<b>${label}</b><input type="date" value="${date}" min="${p.start}" max="${last}" data-memdate="${p.id}" aria-label="Attendance date"></label>
+          <button class="icon-btn flip" data-act="mem-day" data-pid="${p.id}" data-d="${date}" data-v="1" aria-label="Next day" ${date >= last ? 'disabled' : ''}>${icon('back', 18)}</button></div>
+        <div class="mem-sum"><span class="ok"><b>${cnt('present') + cnt('half')}</b>${t('Present')}</span><span class="ab"><b>${cnt('absent')}</b>${t('Absent')}</span><span class="nm"><b>${cnt('')}</b>${t('Not marked')}</span><span class="pay"><b>${inrK(dayPay)}</b>Day's wages</span></div>
+        ${!done && cnt('') ? `<button class="mini-btn" data-act="mem-all" data-pid="${p.id}" data-d="${date}">${icon('check', 14)} ${t('Mark all present')}</button>` : ''}</div>
+      ${sectionHead(`${t('Members')} <span class="muted small">${crew.length}</span>`, `<span class="muted small">${t('Pay')}</span>`)}
+      <div class="card mem-list">${rows.map(({ wk, a, l }) => {
+        const st = a ? a.status : ''; const amt = a ? a.wage : wk.wage;
+        return `<div class="mem-row">
+          <button class="mem-who" data-go="#/worker/${wk.id}">${face(wk.name, 44)}<span><b>${esc(wk.name)}</b><small>${esc(wk.trade)}${st === 'half' ? ' · ' + t('Half day') : ''}</small></span></button>
+          <div class="pa" role="group" aria-label="Attendance for ${esc(wk.name)}">
+            <button class="p${st === 'present' ? ' on' : ''}" data-act="mem-mark" data-pid="${p.id}" data-d="${date}" data-w="${wk.id}" data-v="present" aria-pressed="${st === 'present'}" ${done ? 'disabled' : ''}>${t('Present')}</button>
+            <button class="a${st === 'absent' ? ' on' : ''}" data-act="mem-mark" data-pid="${p.id}" data-d="${date}" data-w="${wk.id}" data-v="absent" aria-pressed="${st === 'absent'}" ${done ? 'disabled' : ''}>${t('Absent')}</button></div>
+          <div class="mem-amt ${st === 'absent' ? 'zero' : st ? 'earned' : 'rate'}"><b>${inr(amt)}</b><small>${st ? (st === 'absent' ? 'no pay' : 'for the day') : 'per day'}</small>${l.due > 0 ? `<small class="due">Due ${inrK(l.due)}</small>` : ''}</div></div>`;
+      }).join('') || empty('No members assigned to this site on this day.', 'users')}</div>
+      <div class="two"><div class="stat-card"><small>Wages earned</small><b>${inrK(w.earned)}</b><span>Paid ${inrK(w.paid)}</span></div><div class="stat-card orange"><small>${t('Wages due')}</small><b>${inr(w.due)}</b><span>${t('Advance balance')} ${inr(w.advBal)}</span></div></div>
+      ${done ? '' : `<button class="btn primary block" data-go="#/new/worker-payment?site=${p.id}">${icon('rupee', 18)} ${t('Pay Worker')}</button>`}`;
   }
   const statusPill = (a) => (!a ? `<span class="spill nm"><i></i>${t('Not marked')}</span>` : a.status === 'present' ? `<span class="spill ok"><i></i>${t('Present')}</span>` : a.status === 'half' ? `<span class="spill half"><i></i>${t('Half day')}</span>` : `<span class="spill ab"><i></i>${t('Absent')}</span>`);
   function siteBudget(p, s) {
@@ -537,7 +567,7 @@
       const est = b[ct.id] || 0; const act = s.costs[ct.id]; const u = pct(act, est); const over = act > est;
       return `<div class="bva"><div class="row between"><b>${catName(ct.id)}</b><span class="${over ? 'neg' : 'muted'} small">${u}% used</span></div>${bar(u, over ? '#E5484D' : ct.color)}
         <div class="row between small muted"><span>Actual ${inr(act)}</span><span>Budget ${inr(est)}</span></div>${over ? `<span class="warn">${icon('alert', 14)} Over by ${inr(act - est)}</span>` : ''}</div>`;
-    }).join('')}</div>
+    }).join('')}<div class="two"><button class="add-cat" data-act="cat-add">${icon('plus', 18)} ${t('Add budget category')}</button><button class="add-cat" data-go="#/edit/site/${p.id}">${icon('edit', 16)} ${t('Edit budget')}</button></div></div>
       <div class="card">${kv([
         ['Estimated budget', inr(p.budget)], [t('Cost to date'), inr(s.cost)], ['Budget used', `${pct(s.cost, p.budget)}%`],
         ['Remaining budget', inr(p.budget - s.cost)], ['Work completed', `${p.progress}%`],
@@ -550,9 +580,9 @@
     const r = pnl(pid); const p = r.p; const done = p.status === 'completed';
     return `${kv([
       ['Contract value', inr(r.contract)],
-      ['Revenue received from client', inr(r.revenue), 'hl'],
+      ['Income received', inr(r.revenue), 'hl'],
       r.receivable > 0 ? ['Still receivable from client', inr(r.receivable)] : null,
-      ['Investment by partners', `${inr(r.investment)} <span class="muted small">(capital, not income)</span>`],
+      ['Loans from partners', `${inr(r.investment)} <span class="muted small">(to be repaid, not income)</span>`],
     ])}<h3 class="h3">Final project cost</h3>${kv([
       ['Cash paid out', inr(r.cashPaid)], ['+ Pending supplier payments', inr(r.supDue)], ['+ Wages due to workers', inr(r.wageDue)],
       ['− Advances to recover from workers', inr(r.advBal)], [t('Final project cost'), inr(r.finalCost), 'tot'],
@@ -606,7 +636,7 @@
     const inC = fundsIn(pid, pr.cur).total; const outC = cashOut(pid, pr.cur);
     const inP = pr.prev ? fundsIn(pid, pr.prev).total : 0; const outP = pr.prev ? cashOut(pid, pr.prev) : 0;
     const chg = (a, b, upIsGood = true) => (b ? `<span class="chg ${(a >= b) === upIsGood ? 'good' : 'bad'}">${icon(a >= b ? 'up' : 'down', 14)}${Math.abs(Math.round(((a - b) / b) * 100))}%</span>` : '');
-    const c = costs(pid, pr.cur); const other = c.transport + c.equipment + c.misc;
+    const c = costs(pid, pr.cur); const other = c.total - c.materials - c.labour;
     const parts = [{ v: c.materials, color: '#2F6BFF', label: t('Materials') }, { v: c.labour, color: '#4CC21F', label: t('Labour') }, { v: other, color: '#8B5CF6', label: 'Others' }];
     return {
       nav: 'more', html: `${topbar(t('Financial Overview'))}
@@ -627,13 +657,13 @@
   const SPLIT_COLORS = ['#2F6BFF', '#C8E62E', '#F59E0B', '#8B5CF6', '#14B8A6', '#EC4899'];
   function vFunds() {
     const pid = ui.fundsSite; const s = projectStats(pid);
-    const pays = byP('payments', pid);
+    const pays = byP('payments', pid).filter((x) => (x.funding || []).length);
     const sel0 = (ui.fundsPay && pays.find((p) => p.id === ui.fundsPay)) || pays.slice().reverse().find((p) => (p.funding || []).length > 1) || pays[pays.length - 1];
     const tot = sel0 ? sel0.amount : 0;
     return {
       nav: 'more', html: `${topbar(t('Fund Utilization'))}
       <div class="body">${sel('fundsSite', siteOptions(false), pid, 'data-bind="fundsSite" class="mini wide" aria-label="Site"')}
-      <div class="two fu-top"><div class="fu-t"><span class="fu-ic">${icon('users', 30)}</span><small>${t('Total Funds')}</small><b>${inr(s.received)}</b></div>
+      <div class="two fu-top"><div class="fu-t"><span class="fu-ic">${icon('users', 30)}</span><small>${t('Total Amount')}</small><b>${inr(s.received)}</b></div>
         <div class="fu-t g"><span class="fu-ic">${icon('users', 30)}</span><small>${t('Available')}</small><b>${inr(s.available)}</b></div></div>
       ${sectionHead(t('Expense Allocation'))}
       ${sel0 ? `<div class="card alloc"><div class="alloc-h"><div><b>${inr(tot)}</b><span>${esc(sel0.kind === 'supplier' ? 'Payment to ' + supplier(sel0.sid).name : sel0.desc || catName(sel0.cat))}</span><small>${dFmt(sel0.date)} · Paid by ${esc(person(sel0.paidBy).name)}</small></div>
@@ -653,12 +683,16 @@
     return {
       nav: 'more', html: `${topbar(kindL)}<div class="body"><div class="card"><div class="pay-amt">${inr(p.amount)}</div><p class="muted center">${esc(p.desc || '')}</p>
       ${kv([[t('Site'), `<a href="#/site/${p.pid}/expenses">${esc(proj(p.pid).name)}</a>`], [t('Date'), dFmt(p.date)], [t('Category'), catName(p.cat)],
+        p.vehicle ? [t('Equipment / vehicle'), esc(p.vehicle)] : null,
+        p.paidTo ? [t('Paid to'), `<b>${esc(p.paidTo)}</b>${p.paidToInfo ? `<br><span class="muted small">${esc(p.paidToInfo)}</span>` : ''}`, 'hl'] : null,
+        p.notes ? [t('Additional details'), `<span class="pre">${esc(p.notes)}</span>`] : null,
         p.sid ? [t('Supplier'), `<a href="#/supplier/${p.sid}">${esc(supplier(p.sid).name)}</a>`] : null,
         p.wid ? [t('Worker'), `<a href="#/worker/${p.wid}">${esc(worker(p.wid).name)}</a>`] : null,
-        [t('Payment mode'), esc(p.mode)], p.ref ? ['Reference', esc(p.ref)] : null, [t('Paid by'), esc(person(p.paidBy).name)]])}${pendingTag(p.id)}</div>
-      <div class="card">${sectionHead(t('Whose funds'), `<button class="link" data-act="edit-alloc" data-id="${p.id}">${icon('edit', 14)} Edit</button>`)}
+        [t('Payment mode'), esc(p.mode)], p.ref ? ['Reference', esc(p.ref)] : null, p.paidBy && !p.common ? [t('Paid by'), esc(person(p.paidBy).name)] : null,
+        p.common ? [t('Paid from'), t('Common project fund')] : null])}${pendingTag(p.id)}</div>
+      ${p.common ? '' : `<div class="card">${sectionHead(t('Whose Fund'), `<button class="link" data-act="edit-alloc" data-id="${p.id}">${icon('edit', 14)} Edit</button>`)}
         ${(p.funding || []).map((f, i) => `<div class="alloc-r"><i style="background:${SPLIT_COLORS[i % SPLIT_COLORS.length]}"></i><span>${esc(person(f.person).name)}</span><b>${inr(f.amount)}</b><em>${pct(f.amount, p.amount)}%</em></div>`).join('')}
-        ${p.paidBy && !(p.funding || []).some((f) => f.person === p.paidBy) ? `<p class="note">${icon('info', 14)} Paid by ${esc(person(p.paidBy).name)} using other people's funds.</p>` : ''}</div>
+        ${p.paidBy && !(p.funding || []).some((f) => f.person === p.paidBy) ? `<p class="note">${icon('info', 14)} Paid by ${esc(person(p.paidBy).name)} using another person's fund.</p>` : ''}</div>`}
       ${p.attachment ? `<div class="card"><img class="att" src="${p.attachment}" alt="Attached receipt"></div>` : ''}</div>`,
     };
   }
@@ -744,14 +778,14 @@
     const rows = db.people.map((p) => { let rc = 0, us = 0; for (const pr of db.projects) { const f = personFunds(p.id, pr.id); rc += f.received; us += f.used; } return { p, rc, us }; });
     return {
       nav: 'more', html: `${topbar(t('Contributors'), { actions: `<button class="icon-btn w" data-go="#/new/person" aria-label="${t('Add Person')}">${icon('plus')}</button>` })}
-      <div class="body"><p class="muted small">Everyone whose money is used on a site: partners' investment and clients' stage payments.</p>
+      <div class="body"><p class="muted small">Everyone whose money is used on a site: partners' loans and clients' stage payments.</p>
       <div class="card list">${rows.map(({ p, rc, us }) => `<button class="li" data-go="#/person/${p.id}">${face(p.name, 42)}<span class="li-main"><b>${esc(p.name)}</b><span>${esc(p.role)} · ${t('Received')} ${inrK(rc)}</span>${bar(pct(us, rc), '', true)}</span><span class="li-amt"><small>${t('Balance')}</small>${inr(rc - us)}</span></button>`).join('')}</div></div>`,
     };
   }
   function vPerson(id) {
     const p = db.people.find((x) => x.id === id); if (!p) return vNotFound();
     const sites = db.projects.map((pr) => ({ pr, ...personFunds(id, pr.id) })).filter((x) => x.received || x.used);
-    const tx = [...db.receipts.filter((r) => r.person === id).map((r) => ({ date: r.date, amt: r.amount, label: `${r.type === 'revenue' ? 'Client payment' : 'Investment'} · ${r.note || ''}`, pid: r.pid, id: r.id })),
+    const tx = [...db.receipts.filter((r) => r.person === id).map((r) => ({ date: r.date, amt: r.amount, label: `${r.type === 'revenue' ? 'Client payment' : 'Loan'} · ${r.note || ''}`, pid: r.pid, id: r.id })),
       ...db.payments.flatMap((pay) => (pay.funding || []).filter((f) => f.person === id).map((f) => ({ date: pay.date, amt: -f.amount, label: pay.kind === 'supplier' ? `Used: ${supplier(pay.sid).name}` : pay.wid ? `Used: wages – ${worker(pay.wid).name}` : `Used: ${pay.desc}`, pid: pay.pid, id: pay.id, go: `#/payment/${pay.id}` })))].sort((a, b) => (a.date < b.date ? 1 : -1));
     return {
       nav: 'more', html: `${topbar(esc(p.name), { sub: esc(p.role) })}<div class="body">
@@ -769,7 +803,7 @@
     if (tab === 'site') {
       const pid = ui.reportSite; const s = projectStats(pid); const p = s.p;
       body = `${sel('reportSite', siteOptions(false), pid, 'data-bind="reportSite" class="mini wide" aria-label="Site"')}
-        <div class="card">${sectionHead(esc(p.name))}${kv([[t('Total Funds') + ' received', inr(s.received)], ['  of which client revenue', inr(s.revenue)], ['  of which partner investment', inr(s.investment)], [t('Cost to date'), inr(s.cost)], ['Cash paid out', inr(s.paid)], [t('Available'), inr(s.available), 'hl'], ['Supplier outstanding', inr(s.supDue)], [t('Wages due'), inr(s.wageDue)]])}</div>
+        <div class="card">${sectionHead(esc(p.name))}${kv([[t('Total Amount') + ' received', inr(s.received)], ['  of which client revenue', inr(s.revenue)], ['  of which partner loans', inr(s.investment)], [t('Cost to date'), inr(s.cost)], ['Cash paid out', inr(s.paid)], [t('Available'), inr(s.available), 'hl'], ['Supplier outstanding', inr(s.supDue)], [t('Wages due'), inr(s.wageDue)]])}</div>
         <div class="card">${sectionHead('Where the money went')}${SEED.categories.map((ct) => `<div class="bva"><div class="row between"><span>${catName(ct.id)}</span><b>${inr(s.costs[ct.id])}</b></div>${bar(pct(s.costs[ct.id], s.cost), ct.color, true)}</div>`).join('')}</div>
         <div class="card">${sectionHead('Contributions & utilization')}<table class="tbl"><thead><tr><th>Person</th><th class="r">${t('Received')}</th><th class="r">${t('Used')}</th><th class="r">${t('Balance')}</th></tr></thead><tbody>${projectPeople(pid).map((pr) => { const f = personFunds(pr.id, pid); return `<tr><td>${esc(pr.name)}</td><td class="r">${inrK(f.received)}</td><td class="r">${inrK(f.used)}</td><td class="r">${inr(f.balance)}</td></tr>`; }).join('')}</tbody></table></div>
         <div class="card">${sectionHead('Supplier outstanding')}<table class="tbl"><tbody>${db.suppliers.map((sp) => ({ sp, ...supplierStats(sp.id, pid) })).filter((x) => x.purchases).map((x) => `<tr><td>${esc(x.sp.name)}</td><td class="r ${x.due > 0 ? 'neg' : ''}">${inr(x.due)}</td></tr>`).join('')}</tbody></table></div>`;
@@ -864,50 +898,58 @@
 
   // ================= forms =================
   let fstate = {};
-  const today = () => TODAY;
-  function fundingHtml() {
-    const st = fstate.funding; const pid = st.pid; const amount = st.amount || 0;
-    const people = projectPeople(pid);
-    const bal = (id) => personFunds(id, pid, st.except).balance;
-    const modes = [['single', 'One person'], ['equal', 'Split equally'], ['custom', 'Custom'], ['pocket', 'Own pocket']];
-    let ctl = '';
-    if (st.mode === 'single' || st.mode === 'pocket') {
-      const opts = (st.mode === 'pocket' ? db.people.filter((p) => p.role !== 'Client') : people).map((p) => [p.id, st.mode === 'pocket' ? p.name : `${p.name} · ${inr(bal(p.id))} available`]);
-      ctl = sel('fund_person', opts, st.person, 'data-fund="person" aria-label="Whose funds"');
-      if (st.mode === 'pocket') ctl += `<p class="hint">The amount is also recorded as this person's investment in the site.</p>`;
-    } else if (st.mode === 'equal') {
-      ctl = `<div class="checks">${people.map((p) => `<label class="ck"><input type="checkbox" data-fund="eq" value="${p.id}" ${st.persons.includes(p.id) ? 'checked' : ''}><span>${esc(p.name)}<small>${inr(bal(p.id))} available</small></span></label>`).join('')}</div>`;
-    } else {
-      ctl = `<div class="checks">${people.map((p) => `<label class="ck cu"><span>${esc(p.name)}<small>${inr(bal(p.id))} available</small></span><input type="number" min="0" step="1" inputmode="numeric" data-fund="cu" data-p="${p.id}" value="${st.custom[p.id] || ''}" aria-label="Amount from ${esc(p.name)}"></label>`).join('')}</div>`;
+  // a form left to add a supplier is kept here and restored, with the new supplier selected, on return
+  const drafts = new Map(); let returnHash = ''; let pendingPick = null;
+  function saveDraft(f) {
+    let fs; try { fs = structuredClone(fstate); } catch (e) { fs = JSON.parse(JSON.stringify(fstate)); }
+    const values = [...f.elements].filter((e) => e.name && !e.dataset.fund).map((e) => [e.name, e.type === 'checkbox' ? e.checked : e.value]);
+    const sc = app.querySelector('.scroll'); returnHash = location.hash;
+    drafts.set(returnHash, { form: f.dataset.form, fstate: fs, values, top: sc ? sc.scrollTop : 0 });
+  }
+  function restoreDraft(f, key) {
+    const d = drafts.get(key); if (!d || d.form !== f.dataset.form) return false;
+    drafts.delete(key); fstate = d.fstate; if (fstate.funding) refreshFunding();
+    for (const [n, v] of d.values) { const el = f.elements[n]; if (!el || !el.tagName) continue; if (el.type === 'checkbox') el.checked = v; else el.value = v; }
+    if (f.attachment && f.attachment.value) { const pv = f.querySelector('.att-prev'); if (pv) { pv.src = f.attachment.value; pv.hidden = false; } }
+    if (pendingPick && pendingPick.hash === key && f.elements[pendingPick.field]) {
+      f.elements[pendingPick.field].value = pendingPick.value;
+      const due = f.querySelector('[data-out="due"]'); if (due && f.sid && f.pid) due.innerHTML = `${t('Outstanding')}: <b>${inr(Math.max(0, supplierStats(f.sid.value, f.pid.value).due))}</b>`;
+      const sl = f.elements[pendingPick.field]; sl.classList.add('flash'); setTimeout(() => sl.classList.remove('flash'), 1600);
     }
-    const a = allocation();
-    return `<div class="seg sm">${modes.map(([m, l]) => `<button type="button" class="${st.mode === m ? 'on' : ''}" data-act="fund-mode" data-v="${m}">${l}</button>`).join('')}</div>${ctl}
-      <div class="alloc-prev" data-fundprev>${allocPreview(a)}</div>
-      ${field(t('Paid by'), sel('fund_paidby', db.people.filter((p) => p.role !== 'Client').map((p) => [p.id, p.name]), st.paidBy, 'data-fund="paidby"'), 'Who handed over the money. It can be someone other than whose funds were used.')}`;
+    pendingPick = null;
+    if (FORM_UPDATE[f.dataset.form]) FORM_UPDATE[f.dataset.form](f);
+    const sc = app.querySelector('.scroll'); if (sc) sc.scrollTop = d.top;
+    return true;
+  }
+  const today = () => TODAY;
+  // people who can fund a payment on this site: those who have put money in first, then the other partners
+  const fundPeople = (pid) => { const a = projectPeople(pid); return a.concat(db.people.filter((x) => x.role !== 'Client' && !a.includes(x))); };
+  function fundingHtml() {
+    const st = fstate.funding; const pid = st.pid;
+    const bal = (id) => Math.max(0, personFunds(id, pid, st.except).balance);
+    const opts = fundPeople(pid).map((x) => [x.id, `${x.name} · ${inr(bal(x.id))} available`]);
+    return `<div class="field">${sel('fund_person', opts, st.person, `data-fund="person" aria-label="${t('Whose Fund')}"`)}<span class="hint">The person whose money pays for this</span></div>
+      <div class="alloc-prev" data-fundprev>${allocPreview(allocation())}</div>
+      ${field(t('Paid by'), sel('fund_paidby', db.people.filter((x) => x.role !== 'Client').map((x) => [x.id, x.name]), st.paidBy, 'data-fund="paidby"'), 'Who handed over the money. It can be someone other than whose fund was used.')}`;
   }
   function allocation() {
-    const st = fstate.funding; const amount = Math.round(+st.amount || 0); const pid = st.pid;
-    const bal = (id) => personFunds(id, pid, st.except).balance;
-    let rows = [];
-    if (st.mode === 'single' || st.mode === 'pocket') rows = st.person ? [{ person: st.person, amount }] : [];
-    else if (st.mode === 'equal') { const n = st.persons.length; if (n) { const each = Math.floor(amount / n); rows = st.persons.map((p, i) => ({ person: p, amount: each + (i === 0 ? amount - each * n : 0) })); } }
-    else rows = Object.entries(st.custom).map(([p, v]) => ({ person: p, amount: Math.round(+v || 0) })).filter((r) => r.amount > 0);
-    let error = '';
-    if (!amount) error = '';
-    else if (!rows.length) error = 'Choose whose funds were used.';
-    else if (sum(rows, (r) => r.amount) !== amount) error = `Split adds up to ${inr(sum(rows, (r) => r.amount))}; it must equal ${inr(amount)}.`;
-    else if (st.mode !== 'pocket') { const over = rows.find((r) => r.amount > bal(r.person)); if (over) error = `${person(over.person).name} has only ${inr(bal(over.person))} available on this site. Use “Own pocket” or record funds received first.`; }
-    return { rows, error };
+    const st = fstate.funding; const amount = Math.round(+st.amount || 0);
+    const rows = st.person && amount ? [{ person: st.person, amount }] : [];
+    const avail = st.person ? Math.max(0, personFunds(st.person, st.pid, st.except).balance) : 0;
+    return { rows, avail, shortfall: Math.max(0, amount - avail), error: amount && !st.person ? 'Choose whose fund was used.' : '' };
   }
-  const allocPreview = (a) => (a.error ? `<p class="err">${icon('alert', 14)} ${esc(a.error)}</p>` : a.rows.length && fstate.funding.amount ? a.rows.map((r, i) => `<div class="alloc-r"><i style="background:${SPLIT_COLORS[i % SPLIT_COLORS.length]}"></i><span>${esc(person(r.person).name)}</span><b>${inr(r.amount)}</b><em>${pct(r.amount, +fstate.funding.amount)}%</em></div>`).join('') : '<p class="muted small">Enter an amount to see the split.</p>');
+  const allocPreview = (a) => {
+    const st = fstate.funding; if (a.error) return `<p class="err">${icon('alert', 14)} ${esc(a.error)}</p>`;
+    if (!a.rows.length) return '';
+    const n = esc(person(st.person).name);
+    return a.shortfall ? `<p class="note">${icon('info', 14)} ${n} has ${inr(a.avail)} available on this site. The other <b>${inr(a.shortfall)}</b> is recorded as a loan from ${n} (own money).</p>`
+      : `<p class="note ok">${icon('check', 14)} Paid from ${n}'s fund. ${inr(a.avail - a.rows[0].amount)} left after this.</p>`;
+  };
   function initFunding(pid, amount, existing, except) {
     const people = projectPeople(pid);
     const best = people.slice().sort((a, b) => personFunds(b.id, pid, except).balance - personFunds(a.id, pid, except).balance)[0];
-    fstate.funding = { pid, amount, except, mode: 'single', person: best ? best.id : 'p1', persons: people.filter((p) => p.role !== 'Client').map((p) => p.id), custom: {}, paidBy: 'p1' };
-    if (existing && existing.length) {
-      if (existing.length === 1) fstate.funding.person = existing[0].person;
-      else { fstate.funding.mode = 'custom'; existing.forEach((f) => { fstate.funding.custom[f.person] = f.amount; }); }
-    }
+    fstate.funding = { pid, amount, except, person: best ? best.id : 'p1', paidBy: 'p1' };
+    if (existing && existing.length) fstate.funding.person = existing.slice().sort((a, b) => b.amount - a.amount)[0].person;
   }
   function refreshFunding(full = true) {
     const wrap = document.querySelector('[data-funding]'); if (!wrap) return;
@@ -915,19 +957,26 @@
   }
   function saveFunding(pay) {
     const st = fstate.funding; const a = allocation();
-    if (st.mode === 'pocket') {
-      addRec('receipts', { id: newId('RC'), pid: pay.pid, person: st.person, date: pay.date, amount: pay.amount, type: 'investment', mode: 'Cash', ref: 'Paid from own pocket', note: 'Paid from own pocket' });
-    }
-    pay.funding = a.rows; pay.paidBy = st.mode === 'pocket' ? st.person : st.paidBy;
+    if (a.shortfall) addRec('receipts', { id: newId('RC'), pid: pay.pid, person: st.person, date: pay.date, amount: a.shortfall, type: 'investment', mode: 'Cash', ref: 'Own money', note: 'Own money – covered a payment' });
+    pay.funding = a.rows; pay.paidBy = st.paidBy;
   }
 
+  function normPhone(v) {
+    const all = String(v).replace(/\D/g, ''); const d = all.replace(/^(91|0)(?=\d{10}$)/, '');
+    if (/^[6-9]\d{9}$/.test(d)) return d.slice(0, 5) + ' ' + d.slice(5);
+    if (/^0\d{9,10}$/.test(all)) return String(v).trim();
+    return null;
+  }
+  const PHONE_ERR = 'Enter a valid phone number, e.g. 94471 23456 (mobile) or 0474 2765432 (landline).';
+  const selAdd = (label, name, opts, val, act, addLabel, hint = '', attrs = '') => `<div class="field"><span class="lbl">${label}</span><div class="sel-add">${sel(name, opts, val, attrs)}<button type="button" class="add-btn" data-act="${act}" aria-label="${addLabel}" title="${addLabel}">${icon('plus', 22)}</button></div>${hint ? `<span class="hint">${hint}</span>` : ''}</div>`;
+  const supplierField = (val) => selAdd(t('Supplier'), 'sid', db.suppliers.map((x) => [x.id, x.name]), val, 'supplier-add', t('Add Supplier'));
   const MODES = [['Cash', 'Cash'], ['UPI', 'UPI'], ['Bank Transfer', 'Bank transfer (NEFT/IMPS)'], ['Cheque', 'Cheque']];
   const formShell = (title, name, inner, submit = t('Save')) => ({
     nav: false, html: `${topbar(title)}<div class="body"><form class="form" data-form="${name}" novalidate>${inner}
     <div class="form-err" role="alert"></div><div class="form-actions"><button type="button" class="btn ghost" data-act="back">${t('Cancel')}</button><button type="submit" class="btn primary">${submit}</button></div></form></div>`,
   });
   const attachField = () => `<div class="field"><span class="lbl">${t('Attach bill')}</span><label class="attach">${icon('camera', 20)}<span>Take photo or choose file</span><input type="file" accept="image/*" capture="environment" data-attach></label><input type="hidden" name="attachment"><img class="att-prev" alt="Attached bill preview" hidden></div>`;
-  const fundingSection = () => `<fieldset class="fs"><legend>${t('Whose funds')}</legend><div data-funding>${fundingHtml()}</div></fieldset>`;
+  const fundingSection = () => `<fieldset class="fs"><legend>${t('Whose Fund')}</legend><div data-funding>${fundingHtml()}</div></fieldset>`;
 
   function fMaterial(q) {
     const pid = q.site || (activeProjects()[0] || {}).id; const m0 = SEED.materials[0];
@@ -935,32 +984,45 @@
     return formShell(t('Add Material Receipt'), 'material', `
       ${field(t('Site'), sel('pid', siteOptions(false, true), pid, 'required'))}
       ${field(t('Material'), sel('mat', SEED.materials.map((m) => [m.id, `${m.name} (${m.unit})`]), m0.id))}
-      ${field(t('Supplier'), sel('sid', db.suppliers.map((s) => [s.id, s.name]), m0.supplier))}
+      ${supplierField(m0.supplier)}
       <div class="two">${field(t('Date'), inp('date', 'date', today(), `max="${TODAY}" required`))}${field(t('Quantity') + ' <span data-out="unit">(' + m0.unit + ')</span>', inp('qty', 'number', '', 'min="0" step="any" inputmode="decimal" required'))}</div>
-      <div class="two">${field(t('Rate') + ' (₹)', inp('rate', 'number', SEED.rateOn(m0.id, TODAY), 'min="0" step="any" inputmode="decimal" required'), 'Current market rate')}${field(t('Amount'), '<output class="out" data-out="amount">₹0</output>')}</div>
+      <div class="two">${field(t('Rate') + ' (₹)', inp('rate', 'number', SEED.rateOn(m0.id, TODAY), 'min="0" step="any" inputmode="decimal" required'), 'Current market rate')}${field(t('Amount') + ' (₹)', inp('amount', 'number', '', 'min="1" step="any" inputmode="decimal" required'))}</div>
+      <p class="hint amt-hint" data-out="amthint">Amount = quantity × rate, filled in for you</p>
       <div class="two">${field('Invoice no.', inp('invoice', 'text', '', 'autocomplete="off"'))}${field('Vehicle no.', inp('vehicle', 'text', '', 'placeholder="KL-02 AB 1234" autocomplete="off"'))}</div>
       ${attachField()}
       <label class="switch-row"><span><b>Paid now</b><small>Record the payment to the supplier as well</small></span><input type="checkbox" class="switch" name="paidNow"></label>
       <div data-paidnow hidden>${field(t('Payment mode'), sel('mode', MODES, 'UPI'))}${fundingSection()}</div>`);
   }
+  const VEHICLES = ['Tipper lorry', 'Lorry', 'Mini lorry', 'Pickup van', 'Goods autorickshaw', 'Tractor with trailer', 'Water tanker', 'JCB backhoe loader', 'Hitachi excavator', 'Road roller', 'Concrete mixer & vibrator', 'Centering & shuttering', 'Scaffolding', 'Water pump', 'Tile cutter & grinder', 'Drilling machine & breaker'];
   function fExpense(q) {
     const pid = q.site || (activeProjects()[0] || {}).id;
-    fstate = { kind: 'expense' }; initFunding(pid, 0);
+    fstate = { kind: 'expense' };
+    const others = SEED.categories.filter((ct) => !['transport', 'materials', 'labour'].includes(ct.id));
+    const cats = [['transport', catName('transport')]].concat(others.map((ct) => [ct.id, catName(ct.id)]), [['materials', 'Materials (cash purchase)'], ['labour', 'Labour (contract work)']]);
+    const vehicles = [...new Set(VEHICLES.concat(db.payments.filter((x) => x.vehicle).map((x) => x.vehicle)))];
+    const payees = [...new Set(db.payments.filter((x) => x.paidTo).map((x) => x.paidTo))];
     return formShell(t('Add Expense'), 'expense', `
-      ${field(t('Site'), sel('pid', siteOptions(false, true), pid))}
-      ${field(t('Category'), sel('cat', [['transport', t('Transportation')], ['equipment', t('Equipment Rental')], ['misc', t('Miscellaneous')], ['materials', 'Materials (cash purchase)'], ['labour', 'Labour (contract work)']], 'transport'))}
-      ${field(t('Description'), inp('desc', 'text', '', 'placeholder="e.g. Tipper hire – debris removal" required'))}
-      <div class="two">${field(t('Date'), inp('date', 'date', today(), `max="${TODAY}"`))}${field(t('Amount') + ' (₹)', inp('amount', 'number', '', 'min="1" step="1" inputmode="numeric" required'))}</div>
+      ${field(t('Site') + ' *', sel('pid', siteOptions(false, true), pid))}
+      ${field(t('Expense category') + ' *', sel('cat', cats, q.cat || 'transport'))}
+      <div data-tr>${field(t('Equipment / vehicle') + ' *', `<input name="vehicle" list="vehicles" autocomplete="off" placeholder="e.g. Tipper lorry"><datalist id="vehicles">${vehicles.map((v) => `<option value="${esc(v)}">`).join('')}</datalist>`, 'Pick from the list or type your own')}</div>
+      <div data-ntr hidden>${field(t('Description') + ' *', inp('desc', 'text', '', 'placeholder="e.g. KSEB electricity bill (site)"'))}</div>
+      <div class="two">${field(t('Date') + ' *', inp('date', 'date', today(), `max="${TODAY}"`))}${field(t('Amount') + ' (₹) *', inp('amount', 'number', '', 'min="1" step="1" inputmode="numeric" required'))}</div>
+      ${field(`${t('Paid to / person name')}<span data-trreq> *</span>`, `<input name="paidTo" list="payees" autocomplete="off" placeholder="e.g. Shibu K. (tipper driver)"><datalist id="payees">${payees.map((v) => `<option value="${esc(v)}">`).join('')}</datalist>`, '<span data-out="payhint">Who received the money or did the work</span>', 'key-field')}
+      <div data-tr>${field(t('Driver / provider details'), inp('paidToInfo', 'text', '', 'placeholder="Phone, vehicle no. e.g. KL-02 BC 4417 · 94471 30982" autocomplete="off"'))}</div>
+      ${field(t('Additional details'), '<textarea name="notes" rows="2" maxlength="500" placeholder="e.g. Debris removal, 3 trips to Kundara"></textarea>')}
       ${field(t('Payment mode'), sel('mode', MODES, 'Cash'))}
-      ${fundingSection()}${attachField()}`);
+      <p class="note" data-out="pfund"></p>${attachField()}`);
   }
+  const INCOME_HINT = 'Money received from a client or any other person. Counted as project income.';
+  const LOAN_HINT = 'Your own money, or a loan from a partner, put into the project. Kept separate from income.';
   function fReceipt(q) {
-    const pid = q.site || (activeProjects()[0] || {}).id;
+    const pid = q.site || (activeProjects()[0] || {}).id; const cl = proj(pid) ? proj(pid).client : '';
     fstate = { kind: 'receipt' };
+    const people = db.people.slice().sort((a, b) => (a.role === 'Client') - (b.role === 'Client'));
     return formShell(t('Receive Funds'), 'receipt', `
       ${field(t('Site'), sel('pid', siteOptions(false, true), pid))}
-      <div class="field"><span class="lbl">Type</span><div class="seg" data-radio="type"><button type="button" class="on" data-act="radio" data-v="investment">${t('Investment')}</button><button type="button" data-act="radio" data-v="revenue">${t('Revenue')} (client)</button></div><input type="hidden" name="type" value="investment"><span class="hint" data-out="typehint">Capital put in by a partner or other person.</span></div>
-      ${field(t('Person'), sel('person', db.people.map((p) => [p.id, `${p.name} (${p.role})`]), 'p2'), `<a href="#/new/person">+ ${t('Add Person')}</a>`)}
+      <div class="field"><span class="lbl">${t('Type')}</span><div class="seg" data-radio="type"><button type="button" class="on" data-act="radio" data-v="revenue">${t('Income')}</button><button type="button" data-act="radio" data-v="investment">${t('Loan / own money')}</button></div><input type="hidden" name="type" value="revenue"><span class="hint" data-out="typehint">${INCOME_HINT}</span></div>
+      ${field(t('Received from'), sel('person', people.map((x) => [x.id, `${x.name} (${x.role})`]), cl || 'p2'), `<a href="#/new/person">+ ${t('Add Person')}</a>`)}
       <div class="two">${field(t('Date'), inp('date', 'date', today(), `max="${TODAY}"`))}${field(t('Amount') + ' (₹)', inp('amount', 'number', '', 'min="1" step="1" inputmode="numeric" required'))}</div>
       <div class="two">${field(t('Payment mode'), sel('mode', MODES, 'Bank Transfer'))}${field('Reference / UTR', inp('ref', 'text', '', 'autocomplete="off"'))}</div>
       ${field('Note', inp('note', 'text', '', 'placeholder="e.g. Stage: Plastering complete"'))}`);
@@ -972,7 +1034,7 @@
     const due = Math.max(0, supplierStats(sid, pid).due);
     fstate = { kind: 'supplier-payment' }; initFunding(pid, due);
     return formShell(t('Pay Supplier'), 'supplier-payment', `
-      ${field(t('Supplier'), sel('sid', db.suppliers.map((s) => [s.id, s.name]), sid))}
+      ${supplierField(sid)}
       ${field(t('Site'), sel('pid', siteOptions(false), pid), '', '')}
       <div class="due-box" data-out="due">${t('Outstanding')}: <b>${inr(due)}</b></div>
       <div class="two">${field(t('Date'), inp('date', 'date', today(), `max="${TODAY}"`))}${field(t('Amount') + ' (₹)', inp('amount', 'number', due || '', 'min="1" step="1" inputmode="numeric" required'))}</div>
@@ -996,19 +1058,57 @@
       ${fundingSection()}`);
   }
   const wlBox = (wid, pid) => { const l = workerLedger(wid, pid); return `${t('Earned')} <b>${inr(l.earned)}</b> · ${t('Paid')} <b>${inr(l.salary)}</b><br>${t('Advance balance')} <b>${inr(l.advBal)}</b> · ${t('Wages due')} <b>${inr(l.due)}</b>`; };
+  const DOC_KINDS = [['contract', 'Signed contract'], ['plan', 'Drawing / plan'], ['permit', 'Permit / approval'], ['estimate', 'Estimate / quotation'], ['kyc', 'Client ID / KYC'], ['other', 'Other']];
+  const docKind = (k) => t((DOC_KINDS.find((x) => x[0] === k) || DOC_KINDS[5])[1]);
+  const docPickers = (where, pid = '') => `<div class="up-btns">
+      <label class="up-btn">${icon('camera', 22)}<span><b>${t('Take photo')}</b><small>${t('Use the camera')}</small></span><input type="file" accept="image/*" capture="environment" data-docpick="${where}" data-pid="${pid}"></label>
+      <label class="up-btn">${icon('image', 22)}<span><b>${t('Gallery / files')}</b><small>${t('Photos or PDF, several at once')}</small></span><input type="file" accept="image/*,application/pdf" multiple data-docpick="${where}" data-pid="${pid}"></label></div>`;
+  function docDraftHtml() {
+    const items = fstate.docs || [];
+    if (!items.length) return `<p class="hint">${t('No documents added yet. Photograph each page of the signed agreement.')}</p>`;
+    const ok = items.filter((d) => d.res); const orig = sum(ok, (d) => d.res.origSize); const now = sum(ok, (d) => d.res.size);
+    return `<ul class="doc-draft">${items.map((d, i) => `<li class="${d.err ? 'err' : ''}">
+        <span class="dd-th">${d.res && d.res.thumb ? `<img src="${d.res.thumb}" alt="">` : d.res ? icon('file', 26) : `<span class="spin-dot"></span>`}</span>
+        <span class="dd-main"><input value="${esc(d.name)}" data-dname="${i}" aria-label="Document name" maxlength="80">
+          ${sel('', DOC_KINDS.map(([v, l]) => [v, t(l)]), d.kind, `data-dkind="${i}" aria-label="Document type"`)}
+          <small>${d.err ? esc(d.err) : d.res ? `${DOCS.kb(d.res.origSize)} → <b>${DOCS.kb(d.res.size)}</b>${d.res.w ? ` · ${d.res.w}×${d.res.h}px` : ' · PDF kept as is'}` : t('Compressing…')}</small></span>
+        <button type="button" class="icon-btn" data-act="doc-draft-del" data-i="${i}" aria-label="Remove ${esc(d.name)}">${icon('x', 18)}</button></li>`).join('')}</ul>
+      ${ok.length ? `<p class="hint good">${icon('check', 14)} ${ok.length} ${ok.length === 1 ? 'file' : 'files'} · ${DOCS.kb(now)}${orig > now ? ` (was ${DOCS.kb(orig)}, ${Math.round((1 - now / orig) * 100)}% smaller)` : ''}</p>` : ''}`;
+  }
+  const refreshDocDraft = () => { const el = document.querySelector('[data-docdraft]'); if (el) el.innerHTML = docDraftHtml(); };
+  const catField = (ct, b) => field(catName(ct.id), inp('b_' + ct.id, 'number', b ? b[ct.id] || '' : '', 'min="0" inputmode="numeric"'));
   function fSite(q, id) {
-    const p = id ? proj(id) : null; const b = id ? db.projectBudgets[id] : null;
-    fstate = { kind: 'site', id };
+    const p = id ? proj(id) : null; const b = id ? db.projectBudgets[id] : null; const cl = p ? person(p.client) : null;
+    fstate = { kind: 'site', id, docs: [], client: cl ? cl.id : null };
+    const clients = db.people.filter((x) => x.role === 'Client' || db.projects.some((pr) => pr.client === x.id));
+    const saved = id ? DOCS.list(id).length : 0;
     return formShell(id ? 'Edit site' : t('Add Site'), 'site', `
-      ${field('Site name', inp('name', 'text', p ? p.name : '', 'required'))}
-      ${field('Location', inp('location', 'text', p ? p.location : '', 'placeholder="e.g. Kottiyam, Kollam" required'))}
-      <div class="two">${field('Type', inp('type', 'text', p ? p.type : 'G+1 Residence'))}${field('Area (sqft)', inp('area', 'number', p ? p.area : '', 'min="0" inputmode="numeric"'))}</div>
-      ${field('Client', `<input name="client" list="clients" value="${esc(p ? person(p.client).name : '')}" required><datalist id="clients">${db.people.filter((x) => x.role === 'Client').map((x) => `<option value="${esc(x.name)}">`).join('')}</datalist>`, 'Pick an existing client or type a new name')}
-      <div class="two">${field(t('Start'), inp('start', 'date', p ? p.start : TODAY, 'required'))}${field(t('Expected') + ' end', inp('expectedEnd', 'date', p ? p.expectedEnd : '', 'required'))}</div>
-      <div class="two">${field('Estimated budget (₹)', inp('budget', 'number', p ? p.budget : '', 'min="1" inputmode="numeric" required'))}${field('Contract value (₹)', inp('contract', 'number', p ? p.contract : '', 'min="0" inputmode="numeric"'))}</div>
-      <fieldset class="fs"><legend>Budget by category</legend>${SEED.categories.map((ct) => field(catName(ct.id), inp('b_' + ct.id, 'number', b ? b[ct.id] : '', 'min="0" inputmode="numeric"'))).join('')}<p class="hint" data-out="bsum"></p><button type="button" class="mini-btn" data-act="auto-split">Auto-split from budget</button></fieldset>
-      ${id ? `${field(`Progress: <span data-out="prog">${p.progress}%</span>`, inp('progress', 'range', p.progress, 'min="0" max="100" step="1"'))}
-      ${field('Status', sel('status', [['active', 'Active'], ['completed', 'Completed']], p.status))}${field('Stage note', inp('stageNote', 'text', p.stageNote || ''))}` : ''}`);
+      <fieldset class="fs"><legend>${icon('sites', 16)} ${t('Project details')}</legend>
+      ${field(t('Site / project name') + ' *', inp('name', 'text', p ? p.name : '', 'required maxlength="80" placeholder="e.g. Sea Breeze Villa" autocomplete="off"'))}
+      ${field(t('Site location') + ' *', inp('location', 'text', p ? p.location : '', 'placeholder="e.g. Kottiyam, Kollam" required autocomplete="off"'), 'Village / town and district')}
+      ${field(t('Project description / other details'), `<textarea name="desc" rows="3" maxlength="1000" placeholder="e.g. G+1 house, 4 BHK, 2,450 sqft, pile foundation, plot 12 cents">${esc(p ? p.desc || '' : '')}</textarea>`)}
+      <div class="two">${field(t('Start date') + ' *', inp('start', 'date', p ? p.start : TODAY, 'required'))}${field(t('Expected end date') + ' *', inp('expectedEnd', 'date', p ? p.expectedEnd : '', 'required'))}</div>
+      ${field(t('Total project budget') + ' (₹) *', inp('budget', 'number', p ? p.budget : '', 'min="1" step="1" inputmode="numeric" required placeholder="e.g. 4500000"'), '<span data-out="blakh">Estimated cost of the whole project</span>')}
+      </fieldset>
+      <fieldset class="fs"><legend>${icon('user', 16)} ${t('Client details')}</legend>
+      ${selAdd(t('Client') + ' *', 'client', [['', t('Select a client…')]].concat(clients.map((x) => [x.id, x.name])), cl ? cl.id : '', 'client-add', t('Add new client'), '<span data-out="clhint">Choose a client, or tap + to add a new one</span>', 'required')}
+      ${field(t('Client phone number') + ' *', inp('cphone', 'tel', cl ? cl.phone || '' : '', 'inputmode="tel" autocomplete="off" placeholder="e.g. 94471 23456" required'))}
+      ${field(t('Client address'), `<textarea name="caddress" rows="2" maxlength="300" placeholder="House name, street, place, PIN">${esc(cl ? cl.address || cl.place || '' : '')}</textarea>`)}
+      ${field(t('Additional client details'), `<textarea name="cnotes" rows="2" maxlength="500" placeholder="e.g. email, alternate number, PAN, who referred them">${esc(cl ? cl.notes || '' : '')}</textarea>`)}
+      </fieldset>
+      <fieldset class="fs"><legend>${icon('file', 16)} ${t('Documents')}</legend>
+      <p class="hint">${t('Signed contract pages, approved plans, permits. Photos are compressed on this phone before upload and stay sharp enough to read and print.')}</p>
+      ${saved ? `<p class="hint">${saved} ${saved === 1 ? 'document is' : 'documents are'} already saved. <a href="#/site/${id}/docs">Open Documents</a> to view or remove them.</p>` : ''}
+      ${docPickers('form')}
+      <div data-docdraft>${docDraftHtml()}</div>
+      </fieldset>
+      <details class="fs more-fs"${id ? ' open' : ''}><summary>${t('More details (optional)')}</summary>
+      <div class="two">${field('Building type', inp('type', 'text', p ? p.type : 'G+1 Residence'))}${field('Built-up area (sqft)', inp('area', 'number', p ? p.area : '', 'min="0" inputmode="numeric"'))}</div>
+      ${field('Contract value (₹)', inp('contract', 'number', p ? p.contract : '', 'min="0" inputmode="numeric"'), 'Amount the client agreed to pay, if fixed')}
+      <div class="sub-fs"><b>Budget by category</b><div class="cat-list" data-catlist>${SEED.categories.map((ct) => catField(ct, b)).join('')}</div><button type="button" class="add-cat" data-act="cat-add">${icon('plus', 18)} ${t('Add budget category')}</button><p class="hint" data-out="bsum"></p><button type="button" class="mini-btn" data-act="auto-split">Auto-split from budget</button><p class="hint">Categories left blank share the rest of the budget in typical Kerala house proportions.</p></div>
+      </details>
+      ${id ? `<fieldset class="fs"><legend>Progress</legend>${field(`Progress: <span data-out="prog">${p.progress}%</span>`, inp('progress', 'range', p.progress, 'min="0" max="100" step="1"'))}
+      ${field('Status', sel('status', [['active', 'Active'], ['completed', 'Completed']], p.status))}${field('Stage note', inp('stageNote', 'text', p.stageNote || ''))}</fieldset>` : ''}`, id ? t('Save') : t('Create site'));
   }
   function fWorker() {
     fstate = { kind: 'worker' };
@@ -1017,16 +1117,18 @@
       <div class="two">${field('Phone', inp('phone', 'tel', '', 'inputmode="tel" pattern="[0-9 ]{10,12}"'))}${field('Home town', inp('from', 'text', ''))}</div>
       ${field('Assign to site', sel('pid', siteOptions(false, true), activeProjects()[0].id))}`);
   }
-  function fSupplier() {
+  function fSupplier(q = {}) {
     fstate = { kind: 'supplier' };
-    return formShell(t('Add Supplier'), 'supplier', `${field('Business name', inp('name', 'text', '', 'required'))}
-      <div class="two">${field('Contact person', inp('contact', 'text', ''))}${field('Phone', inp('phone', 'tel', '', 'inputmode="tel"'))}</div>
-      ${field('Address', inp('address', 'text', ''))}${field('GSTIN', inp('gstin', 'text', '', 'placeholder="32ABCDE1234F1Z5" maxlength="15" style="text-transform:uppercase"'), 'Optional. 15 characters; Kerala GSTINs start with 32.')}
-      ${field('Supplies', inp('deals', 'text', '', 'placeholder="e.g. Cement, steel"'))}`);
+    const from = q.return && drafts.get(returnHash) ? { material: t('Add Material Receipt'), 'supplier-payment': t('Pay Supplier') }[drafts.get(returnHash).form] : '';
+    return formShell(t('Add Supplier'), 'supplier', `${from ? `<p class="note">${icon('info', 14)} After saving you go back to <b>${esc(from)}</b> with this supplier selected. Nothing you entered there is lost.</p>` : ''}
+      ${field('Business name *', inp('name', 'text', '', 'required autocomplete="off" placeholder="e.g. Sree Durga Hardwares"'))}
+      <div class="two">${field('Contact person', inp('contact', 'text', '', 'autocomplete="off"'))}${field('Phone *', inp('phone', 'tel', '', 'inputmode="tel" required autocomplete="off" placeholder="94471 23456"'))}</div>
+      ${field('Address *', inp('address', 'text', '', 'required placeholder="Place, district"'))}${field('GSTIN', inp('gstin', 'text', '', 'placeholder="32ABCDE1234F1Z5" maxlength="15" style="text-transform:uppercase"'), 'Optional. 15 characters; Kerala GSTINs start with 32.')}
+      ${field('Supplies', inp('deals', 'text', '', 'placeholder="e.g. Cement, steel"'))}`, q.return ? 'Save & go back' : t('Save'));
   }
   function fPerson() {
     fstate = { kind: 'person' };
-    return formShell(t('Add Person'), 'person', `${field('Name', inp('name', 'text', '', 'required'))}${field('Role', sel('role', [['Partner', 'Partner (investor)'], ['Client', 'Client'], ['Other', 'Other']], 'Partner'))}
+    return formShell(t('Add Person'), 'person', `${field('Name', inp('name', 'text', '', 'required'))}${field('Role', sel('role', [['Partner', 'Partner (lends money)'], ['Client', 'Client'], ['Other', 'Other']], 'Partner'))}
       <div class="two">${field('Phone', inp('phone', 'tel', '', 'inputmode="tel"'))}${field('Place', inp('place', 'text', ''))}</div>`);
   }
   function fAttendance(q) {
@@ -1053,13 +1155,24 @@
       const m = mat(f.mat.value);
       if (el && el.name === 'mat') { f.sid.value = m.supplier; f.rate.value = SEED.rateOn(m.id, f.date.value || TODAY); f.querySelector('[data-out="unit"]').textContent = `(${m.unit})`; }
       if (el && el.name === 'date') f.rate.value = SEED.rateOn(m.id, f.date.value || TODAY);
-      const amt = Math.round((+f.qty.value || 0) * (+f.rate.value || 0));
-      f.querySelector('[data-out="amount"]').textContent = inr(amt);
+      const qty = +f.qty.value || 0; const rate = +f.rate.value || 0; const calc = Math.round(qty * rate);
+      if (el && el.name === 'amount') fstate.amtManual = f.amount.value !== '' && Math.round(+f.amount.value) !== calc;
+      else if (!fstate.amtManual) f.amount.value = calc || '';
+      const amt = Math.round(+f.amount.value || 0);
+      f.querySelector('[data-out="amthint"]').innerHTML = fstate.amtManual ? `${icon('edit', 13)} Changed by you. Quantity × rate is ${inr(calc)}. <button type="button" class="link" data-act="amt-auto">Use ${inr(calc)}</button>` : calc ? `${icon('check', 13)} ${num(qty)} × ${inr(rate)} = <b>${inr(calc)}</b> · you can change it` : 'Amount = quantity × rate, filled in for you';
       f.querySelector('[data-paidnow]').hidden = !f.paidNow.checked;
       fstate.funding.amount = amt;
       if (el && el.name === 'pid') { initFunding(f.pid.value, amt); refreshFunding(); } else refreshFunding(false);
     },
-    expense(f, el) { fstate.funding.amount = +f.amount.value || 0; if (el && el.name === 'pid') { initFunding(f.pid.value, fstate.funding.amount); refreshFunding(); } else refreshFunding(false); },
+    expense(f, el) {
+      const tr = f.cat.value === 'transport';
+      f.querySelectorAll('[data-tr]').forEach((x) => { x.hidden = !tr; }); f.querySelector('[data-ntr]').hidden = tr; f.querySelector('[data-trreq]').hidden = !tr;
+      const h = f.querySelector('[data-out="payhint"]'); const lastBy = (k, v) => db.payments.slice().reverse().find((x) => x[k] && x[k].toLowerCase() === v.trim().toLowerCase() && x.paidTo);
+      if (el && el.name === 'vehicle' && f.vehicle.value.trim() && !f.paidTo.value.trim()) { const l = lastBy('vehicle', f.vehicle.value); if (l) { f.paidTo.value = l.paidTo; f.paidToInfo.value = l.paidToInfo || ''; h.textContent = `Filled in from the last ${l.vehicle} hire (${dShort(l.date)}). Change it if someone else was paid.`; } }
+      if (el && el.name === 'paidTo') { const l = f.paidTo.value.trim() && lastBy('paidTo', f.paidTo.value); if (l && !f.paidToInfo.value.trim()) f.paidToInfo.value = l.paidToInfo || ''; h.textContent = l ? `Paid before: last on ${dFmt(l.date)}` : 'Who received the money or did the work'; }
+      const st = projectStats(f.pid.value); const amt = +f.amount.value || 0; const pf = f.querySelector('[data-out="pfund"]');
+      if (pf) pf.innerHTML = `${icon('wallet', 14)} Paid from the common project fund: ${inr(st.available)} available${amt > st.available ? ` <b class="neg">(short by ${inr(amt - st.available)})</b>` : amt ? `, ${inr(st.available - amt)} after this` : ''}.`;
+    },
     'supplier-payment'(f, el) {
       if (el && (el.name === 'sid' || el.name === 'pid')) {
         if (el.name === 'sid') { const best = db.projects.map((p) => ({ p, due: supplierStats(f.sid.value, p.id).due })).sort((a, b) => b.due - a.due)[0]; if (best && best.due > 0) f.pid.value = best.p.id; }
@@ -1081,13 +1194,19 @@
       fstate.funding.amount = +f.amount.value || 0; refreshFunding(false);
     },
     site(f, el) {
+      if (el && el.dataset.dname !== undefined) { const d = fstate.docs[+el.dataset.dname]; if (d) d.name = el.value; return; }
+      if (el && el.dataset.dkind !== undefined) { const d = fstate.docs[+el.dataset.dkind]; if (d) d.kind = el.value; return; }
+      const bl = f.querySelector('[data-out="blakh"]'); const bv = +f.budget.value || 0; if (bl) bl.textContent = bv ? `${inrK(bv)} · ${inr(bv)}` : 'Estimated cost of the whole project';
+      const c = f.client.value ? person(f.client.value) : null; const h = f.querySelector('[data-out="clhint"]');
+      if (el && el.name === 'client' && c) { fstate.client = c.id; f.cphone.value = c.phone || ''; f.caddress.value = c.address || c.place || ''; f.cnotes.value = c.notes || ''; }
+      if (h) h.textContent = c ? `${c.name}: saved details are filled in below` : 'Choose a client, or tap + to add a new one';
       const b = sum(SEED.categories, (ct) => +f['b_' + ct.id].value || 0); const tot = +f.budget.value || 0;
       const o = f.querySelector('[data-out="bsum"]'); if (o) o.textContent = tot ? `Categories add up to ${inr(b)} of ${inr(tot)}${b !== tot ? ` (difference ${inr(tot - b)})` : ' ✓'}` : '';
       const pr = f.querySelector('[data-out="prog"]'); if (pr && f.progress) pr.textContent = f.progress.value + '%';
     },
   };
   const FORM_RADIO = {
-    receipt(f, v) { f.type.value = v; f.querySelector('[data-out="typehint"]').textContent = v === 'revenue' ? 'Stage payment from the client: counted as project income.' : 'Capital put in by a partner or other person.'; const c = proj(f.pid.value).client; if (v === 'revenue' && c) f.person.value = c; },
+    receipt(f, v) { f.type.value = v; f.querySelector('[data-out="typehint"]').textContent = v === 'revenue' ? INCOME_HINT : LOAN_HINT; const c = proj(f.pid.value).client; f.person.value = v === 'revenue' ? (c || f.person.value) : 'p1'; },
     'worker-payment'(f, v) { f.kind.value = v; const l = workerLedger(f.wid.value, f.pid.value); f.amount.value = v === 'salary' ? Math.max(0, l.due) || '' : ''; f.desc.value = v === 'salary' ? `Wages up to ${dFmt(TODAY)}` : ''; f.querySelector('[data-recover]').hidden = !(v === 'salary' && l.advBal > 0); fstate.funding.amount = +f.amount.value || 0; refreshFunding(false); },
   };
 
@@ -1099,21 +1218,25 @@
     material(f) {
       const err = required(f, ['pid', 'mat', 'sid', 'date', 'qty', 'rate']); if (err) return formError(f, err);
       const qty = +f.qty.value; const rate = +f.rate.value; if (qty <= 0 || rate <= 0) return formError(f, 'Quantity and rate must be more than zero.');
-      const m = mat(f.mat.value); const amount = Math.round(qty * rate);
+      const m = mat(f.mat.value); const amount = Math.round(+f.amount.value || 0); if (amount <= 0) return formError(f, 'Enter the amount.');
       if (f.paidNow.checked) { fstate.funding.amount = amount; const a = allocation(); if (a.error) return formError(f, a.error); }
       const rec = addRec('materialReceipts', { id: newId('MR'), pid: f.pid.value, sid: f.sid.value, date: f.date.value, invoice: f.invoice.value.trim(), vehicle: f.vehicle.value.trim().toUpperCase(), items: [{ mat: m.id, qty, unit: m.unit, rate, amount }], amount, attachment: f.attachment.value || undefined });
       if (f.paidNow.checked) { const pay = { id: newId('PY'), pid: rec.pid, date: rec.date, amount, kind: 'supplier', cat: 'materials', sid: rec.sid, desc: `Payment to ${supplier(rec.sid).name} – ${rec.invoice || m.short}`, mode: f.mode.value }; saveFunding(pay); addRec('payments', pay); }
       commit(`Material receipt – ${m.short} ${qtyFmt(qty, m.unit)}, ${proj(rec.pid).name}`); done('Material receipt saved');
     },
     expense(f) {
-      const err = required(f, ['pid', 'desc', 'date', 'amount']); if (err) return formError(f, err);
-      fstate.funding.amount = Math.round(+f.amount.value); const a = allocation(); if (a.error) return formError(f, a.error);
-      const pay = { id: newId('PY'), pid: f.pid.value, date: f.date.value, amount: Math.round(+f.amount.value), kind: 'expense', cat: f.cat.value, desc: f.desc.value.trim(), mode: f.mode.value, attachment: f.attachment.value || undefined };
-      saveFunding(pay); addRec('payments', pay); commit(`Expense – ${pay.desc} ${inr(pay.amount)}`); done('Expense saved');
+      const tr = f.cat.value === 'transport';
+      const err = required(f, tr ? ['pid', 'vehicle', 'date', 'amount', 'paidTo'] : ['pid', 'desc', 'date', 'amount']); if (err) return formError(f, err);
+      if (!(+f.amount.value > 0)) return formError(f, 'Enter the amount paid.');
+      const notes = f.notes.value.trim(); const vehicle = tr ? f.vehicle.value.trim() : '';
+      const desc = tr ? `${vehicle} – ${(notes.split('\n')[0] || 'hire').slice(0, 70)}` : f.desc.value.trim();
+      const pay = { id: newId('PY'), pid: f.pid.value, date: f.date.value, amount: Math.round(+f.amount.value), kind: 'expense', cat: f.cat.value, desc, mode: f.mode.value, attachment: f.attachment.value || undefined,
+        vehicle: vehicle || undefined, paidTo: f.paidTo.value.trim() || undefined, paidToInfo: (tr && f.paidToInfo.value.trim()) || undefined, notes: notes || undefined };
+      pay.common = true; addRec('payments', pay); commit(`Expense – ${pay.desc} ${inr(pay.amount)}`); done('Expense saved');
     },
     receipt(f) {
       const err = required(f, ['pid', 'person', 'date', 'amount']); if (err) return formError(f, err);
-      const r = addRec('receipts', { id: newId('RC'), pid: f.pid.value, person: f.person.value, date: f.date.value, amount: Math.round(+f.amount.value), type: f.type.value, mode: f.mode.value, ref: f.ref.value.trim(), note: f.note.value.trim() || (f.type.value === 'revenue' ? 'Client payment' : 'Investment') });
+      const r = addRec('receipts', { id: newId('RC'), pid: f.pid.value, person: f.person.value, date: f.date.value, amount: Math.round(+f.amount.value), type: f.type.value, mode: f.mode.value, ref: f.ref.value.trim(), note: f.note.value.trim() || (f.type.value === 'revenue' ? 'Income' : 'Own money / loan') });
       commit(`Funds received – ${person(r.person).name} ${inr(r.amount)}`); done('Funds recorded');
     },
     'supplier-payment'(f) {
@@ -1135,23 +1258,41 @@
       commit(`${f.kind.value === 'advance' ? 'Advance' : 'Wages'} – ${worker(f.wid.value).name} ${inr(amount)}`); done('Payment saved');
     },
     site(f) {
-      const err = required(f, ['name', 'location', 'client', 'start', 'expectedEnd', 'budget']); if (err) return formError(f, err);
-      if (f.expectedEnd.value < f.start.value) return formError(f, 'Expected end must be after the start date.');
-      const cname = f.client.value.trim(); let c = db.people.find((p) => p.name.toLowerCase() === cname.toLowerCase());
-      if (!c) c = addRec('people', { id: newId('C'), name: cname, role: 'Client', phone: '', place: '' });
-      const budget = Math.round(+f.budget.value); const bud = {}; let any = false;
-      for (const ct of SEED.categories) { const v = Math.round(+f['b_' + ct.id].value || 0); bud[ct.id] = v; if (v) any = true; }
-      if (!any) for (const ct of SEED.categories) bud[ct.id] = Math.round(budget * ct.share);
-      const fields = { name: f.name.value.trim(), location: f.location.value.trim(), type: f.type.value.trim(), area: +f.area.value || 0, client: c.id, start: f.start.value, expectedEnd: f.expectedEnd.value, budget, contract: Math.round(+f.contract.value || 0) };
-      if (fstate.id) {
+      const err = required(f, ['name', 'location', 'start', 'expectedEnd', 'budget', 'client', 'cphone']); if (err) return formError(f, err.replace('Client *', 'Client: choose one or tap +'));
+      if (f.expectedEnd.value < f.start.value) return formError(f, 'Expected end date must be after the start date.');
+      if (!(+f.budget.value >= 1)) return formError(f, 'Enter the total project budget in rupees.');
+      const phone = normPhone(f.cphone.value); if (!phone) return formError(f, PHONE_ERR);
+      const dupe = db.projects.find((x) => x.id !== fstate.id && x.name.trim().toLowerCase() === f.name.value.trim().toLowerCase());
+      if (dupe) return formError(f, `A site called “${dupe.name}” already exists.`);
+      if ((fstate.docs || []).some((d) => !d.res && !d.err)) return formError(f, 'Wait a moment: photos are still being compressed.');
+      const c = person(f.client.value); const cinfo = { phone, address: f.caddress.value.trim(), notes: f.cnotes.value.trim() };
+      if (c.phone !== cinfo.phone || (c.address || c.place || '') !== cinfo.address || (c.notes || '') !== cinfo.notes) editRec('people', c.id, cinfo);
+      const budget = Math.round(+f.budget.value); const bud = {};
+      const blank = [];
+      for (const ct of SEED.categories) { const raw = f['b_' + ct.id].value; bud[ct.id] = Math.round(+raw || 0); if (raw === '' && ct.share) blank.push(ct); }
+      // categories left blank share whatever the filled-in ones have not used, in the usual proportions
+      const rest = budget - sum(Object.values(bud)); const shares = sum(blank, (ct) => ct.share);
+      if (rest > 0 && shares) { let left = rest; blank.forEach((ct, i) => { const v = i === blank.length - 1 ? left : Math.round((rest * ct.share) / shares / 1000) * 1000; bud[ct.id] = v; left -= v; }); }
+      const fields = { name: f.name.value.trim(), location: f.location.value.trim(), desc: f.desc.value.trim(), type: f.type.value.trim(), area: +f.area.value || 0, client: c.id, start: f.start.value, expectedEnd: f.expectedEnd.value, budget, contract: Math.round(+f.contract.value || 0) };
+      const editing = fstate.id; const pid = editing || newId('P');
+      const docs = (fstate.docs || []).filter((d) => d.res).map((d) => docRecord(pid, d));
+      docs.forEach((d) => touched.push(d.id));
+      const nd = docs.length ? ` (${docs.length} ${docs.length === 1 ? 'document' : 'documents'})` : '';
+      if (editing) {
         Object.assign(fields, { progress: +f.progress.value, status: f.status.value, stageNote: f.stageNote.value.trim() });
-        if (fields.status === 'completed') { fields.progress = 100; fields.actualEnd = proj(fstate.id).actualEnd || TODAY; } else fields.actualEnd = null;
-        editRec('projects', fstate.id, fields); overlay.edit.projectBudgets ||= {}; overlay.edit.projectBudgets[fstate.id] = bud;
-        commit(`Site updated – ${fields.name}`); done('Site updated');
+        if (fields.status === 'completed') { fields.progress = 100; fields.actualEnd = proj(editing).actualEnd || TODAY; } else fields.actualEnd = null;
+        editRec('projects', editing, fields); overlay.edit.projectBudgets ||= {}; overlay.edit.projectBudgets[editing] = bud;
+        commit(`Site updated – ${fields.name}${nd}`);
       } else {
-        const id = newId('P'); addRec('projects', { id, ...fields, actualEnd: null, status: 'active', progress: 0, hue: overlay.seq % 4, stageNote: 'Work yet to start' });
-        overlay.edit.projectBudgets ||= {}; overlay.edit.projectBudgets[id] = bud; commit(`New site – ${fields.name}`); toast('Site added'); replaceTo(`#/site/${id}`);
+        addRec('projects', { id: pid, ...fields, actualEnd: null, status: 'active', progress: 0, hue: overlay.seq % 4, stageNote: 'Work yet to start' });
+        overlay.edit.projectBudgets ||= {}; overlay.edit.projectBudgets[pid] = bud; commit(`New site – ${fields.name}${nd}`);
       }
+      const btn = f.querySelector('[type="submit"]'); btn.disabled = true; btn.textContent = 'Saving…';
+      Promise.all(docs.map((d) => DOCS.put(d))).catch((e) => toast(`Documents not saved: ${e.message}`)).then(() => {
+        const msg = (editing ? 'Site updated' : 'Site added') + (docs.length ? ` with ${docs.length} ${docs.length === 1 ? 'document' : 'documents'}` : '');
+        fstate.docs = []; toast(isOnline() ? msg : msg + ' · saved offline');
+        if (editing) setTimeout(back, 120); else replaceTo(`#/site/${pid}${docs.length ? '/docs' : ''}`);
+      });
     },
     worker(f) {
       const err = required(f, ['name', 'wage']); if (err) return formError(f, err);
@@ -1160,10 +1301,14 @@
       commit(`New worker – ${w.name}`); done('Worker added');
     },
     supplier(f) {
-      const err = required(f, ['name']); if (err) return formError(f, err);
+      const err = required(f, ['name', 'phone', 'address']); if (err) return formError(f, err);
+      const phone = normPhone(f.phone.value); if (!phone) return formError(f, PHONE_ERR);
+      if (db.suppliers.some((x) => x.name.trim().toLowerCase() === f.name.value.trim().toLowerCase())) return formError(f, 'A supplier with this name already exists.');
       const g = f.gstin.value.trim().toUpperCase(); if (g && !/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(g)) return formError(f, 'GSTIN format looks wrong (e.g. 32ABCDE1234F1Z5).');
-      const s = addRec('suppliers', { id: newId('S'), name: f.name.value.trim(), contact: f.contact.value.trim(), phone: f.phone.value.trim(), address: f.address.value.trim(), gstin: g, deals: f.deals.value.trim(), code: 'NEW' });
-      commit(`New supplier – ${s.name}`); done('Supplier added');
+      const s = addRec('suppliers', { id: newId('S'), name: f.name.value.trim(), contact: f.contact.value.trim(), phone, address: f.address.value.trim(), gstin: g, deals: f.deals.value.trim(), code: 'NEW' });
+      commit(`New supplier – ${s.name}`);
+      if (route().q.return && drafts.has(returnHash)) { pendingPick = { hash: returnHash, field: 'sid', value: s.id }; toast(`${s.name} added and selected`); if (depth > 0) back(); else replaceTo(returnHash); return; }
+      done('Supplier added');
     },
     person(f) {
       const err = required(f, ['name']); if (err) return formError(f, err);
@@ -1204,7 +1349,7 @@
       const pid = opt.site; const s = projectStats(pid); const p = s.p; const r = pnl(pid);
       R.title = kind === 'pnl' ? `${p.name} – ${p.status === 'completed' ? 'Final Profit & Loss Statement' : 'Profit & Loss (draft)'}` : `${p.name} – Site Financial Report`;
       R.summary = [['Site', `${p.name}, ${p.location}`], ['Client', person(p.client).name], ['Status', `${p.status === 'completed' ? 'Completed ' + dFmt(p.actualEnd) : 'Active, ' + p.progress + '% complete'}`], ['Start', dFmt(p.start)],
-        ['Contract value', r.contract], ['Estimated budget', p.budget], ['Revenue received', r.revenue], ['Partner investment', r.investment], ['Cash paid out', r.cashPaid],
+        ['Contract value', r.contract], ['Estimated budget', p.budget], ['Income received', r.revenue], ['Partner loans', r.investment], ['Cash paid out', r.cashPaid],
         ['Pending supplier payments', r.supDue], ['Wages due', r.wageDue], ['Advances to recover', r.advBal], ['Final project cost', r.finalCost], [p.status === 'completed' ? 'Profit / Loss' : 'Profit so far', r.profit]];
       if (p.status !== 'completed') R.summary.push(['Projected final cost', s.projected], ['Expected profit at completion', r.projectedProfit]);
       const b = db.projectBudgets[pid] || {};
@@ -1244,7 +1389,11 @@
       const pr = periodRange(ui.expPeriod); const pid = ui.expSite || null; const c = costs(pid, pr.cur);
       R.title = `Expense Report – ${pid ? proj(pid).name : 'All sites'}`; R.summary = [['Period', pr.label]];
       R.sections.push({ name: 'By category', cols: ['Category', 'Amount'], rows: SEED.categories.map((ct) => [ct.en, c[ct.id]]), total: ['Total', c.total] });
-      R.sections.push({ name: 'Payments', cols: ['Date', 'Site', 'Category', 'Details', 'Mode', 'Amount'], rows: byP('payments', pid).filter((x) => inRange(x.date, pr.cur)).map((x) => [dFmt(x.date), proj(x.pid).name, cat(x.cat).en, x.kind === 'supplier' ? supplier(x.sid).name : x.wid ? worker(x.wid).name : x.desc, x.mode, x.amount]) });
+      const tp = byP('payments', pid).filter((x) => x.kind === 'expense' && x.cat === 'transport' && inRange(x.date, pr.cur)); const g = new Map();
+      for (const x of tp) { const k = x.paidTo || 'Not recorded'; const e = g.get(k) || { who: k, info: x.paidToInfo || '', veh: new Set(), n: 0, amt: 0 }; if (x.vehicle) e.veh.add(x.vehicle); e.n++; e.amt += x.amount; g.set(k, e); }
+      const gr = [...g.values()].sort((a, b) => b.amt - a.amt);
+      if (gr.length) R.sections.push({ name: 'Transport – who was paid', cols: ['Paid to', 'Details', 'Equipment / vehicle', 'Times', 'Amount'], rows: gr.map((e) => [e.who, e.info, [...e.veh].join(', '), e.n, e.amt]), total: ['Total', '', '', sum(gr, (e) => e.n), sum(gr, (e) => e.amt)] });
+      R.sections.push({ name: 'Payments', cols: ['Date', 'Site', 'Category', 'Details', 'Paid to', 'Mode', 'Amount'], rows: byP('payments', pid).filter((x) => inRange(x.date, pr.cur)).map((x) => [dFmt(x.date), proj(x.pid).name, cat(x.cat).en, x.desc || '', x.kind === 'supplier' ? supplier(x.sid).name : x.wid ? worker(x.wid).name : x.paidTo || '', x.mode, x.amount]) });
     }
     return R;
   }
@@ -1285,11 +1434,58 @@
   const ACT = {
     back: () => back(),
     fab: () => openSheet(`<div class="qa qa-sheet">
-      <button data-go="#/new/material"><span class="qa-ic orange">${icon('cart', 24)}</span>${t('Add Material')}</button><button data-go="#/new/expense"><span class="qa-ic blue">${icon('receipt', 24)}</span>${t('Add Expense')}</button>
-      <button data-go="#/new/receipt"><span class="qa-ic green">${icon('rupee', 24)}</span>${t('Receive Funds')}</button><button data-go="#/attendance"><span class="qa-ic purple">${icon('hardhat', 24)}</span>${t('Mark Attendance')}</button>
-      <button data-go="#/new/supplier-payment"><span class="qa-ic green">${icon('truck', 24)}</span>${t('Pay Supplier')}</button><button data-go="#/new/worker-payment"><span class="qa-ic orange">${icon('users', 24)}</span>${t('Pay Worker')}</button>
-      <button data-go="#/funds"><span class="qa-ic blue">${icon('split', 24)}</span>${t('Fund Utilization')}</button><button data-go="#/reports"><span class="qa-ic purple">${icon('reports', 24)}</span>${t('View Reports')}</button></div>`, { title: t('Quick Actions') }),
+      <button data-go="#/new/site"><span class="qa-ic navy">${icon('sites', 24)}</span>${t('Add Site')}</button><button data-go="#/new/receipt"><span class="qa-ic green">${icon('rupee', 24)}</span>${t('Receive Funds')}</button>
+      <button data-go="#/new/expense"><span class="qa-ic blue">${icon('receipt', 24)}</span>${t('Add Expense')}</button><button data-go="#/new/material"><span class="qa-ic orange">${icon('cart', 24)}</span>${t('Add Material')}</button>
+      <button data-go="#/attendance"><span class="qa-ic purple">${icon('hardhat', 24)}</span>${t('Mark Attendance')}</button><button data-go="#/new/supplier-payment"><span class="qa-ic green">${icon('truck', 24)}</span>${t('Pay Supplier')}</button>
+      <button data-go="#/new/worker-payment"><span class="qa-ic orange">${icon('users', 24)}</span>${t('Pay Worker')}</button><button data-go="#/reports"><span class="qa-ic purple">${icon('reports', 24)}</span>${t('View Reports')}</button></div>`, { title: t('Quick Actions') }),
     'close-sheet': () => closeSheet(),
+    'mem-mark': (el) => {
+      const { pid, d: date, w: wid, v: status } = el.dataset; const w = worker(wid); const wage = status === 'present' ? w.wage : 0;
+      const ex = attOn(wid, pid, date); if (ex && ex.status === status) return;
+      if (ex) editRec('attendance', ex.id, { status, wage }); else addRec('attendance', { id: newId('AT'), pid, wid, date, status, wage });
+      ui.memPid = pid; ui.memDate = date; commit(`Attendance – ${w.name} ${status}, ${dFmt(date)}`); render({ keepScroll: true });
+    },
+    'mem-all': (el) => {
+      const { pid, d: date } = el.dataset; let n = 0;
+      for (const w of crewOn(pid, date)) if (!attOn(w.id, pid, date)) { addRec('attendance', { id: newId('AT'), pid, wid: w.id, date, status: 'present', wage: w.wage }); n++; }
+      ui.memPid = pid; ui.memDate = date; commit(`Attendance – ${proj(pid).name}, ${dFmt(date)} (${n} present)`); toast(`${n} marked present`); render({ keepScroll: true });
+    },
+    'mem-day': (el) => { const p = proj(el.dataset.pid); const last = p.status === 'completed' ? p.actualEnd : TODAY; let d = addDays(el.dataset.d, +el.dataset.v); if (d > last) d = last; if (d < p.start) d = p.start; ui.memPid = p.id; ui.memDate = d; render({ keepScroll: true }); },
+
+    'client-add': () => {
+      openSheet(`<form class="form" data-sheet="client" novalidate>
+        ${field(t('Client name') + ' *', inp('cname', 'text', '', 'required maxlength="80" autocomplete="off" placeholder="Full name"'))}
+        ${field(t('Client phone number') + ' *', inp('cphone', 'tel', '', 'inputmode="tel" autocomplete="off" required placeholder="e.g. 94471 23456"'))}
+        ${field(t('Client address'), '<textarea name="caddr" rows="2" maxlength="300" placeholder="House name, street, place, PIN"></textarea>')}
+        ${field(t('Additional client details'), '<textarea name="cnotes2" rows="2" maxlength="500" placeholder="e.g. email, alternate number, PAN"></textarea>')}
+        <div class="form-err" role="alert"></div>
+        <div class="form-actions"><button type="button" class="btn ghost" data-act="close-sheet">${t('Cancel')}</button><button type="submit" class="btn primary">${t('Save client')}</button></div></form>`, { title: t('Add Client'), cls: 'sheet-form' });
+      setTimeout(() => { const n = document.querySelector('#sheet [name="cname"]'); if (n) n.focus(); }, 250);
+    },
+    'cat-add': () => {
+      openSheet(`<form class="form" data-sheet="cat" novalidate>
+        ${field(t('Category name') + ' *', inp('catname', 'text', '', 'required maxlength="40" autocomplete="off" placeholder="e.g. Interior works, Landscaping"'), 'Added to the budget of every site and to the expense categories.')}
+        <div class="form-err" role="alert"></div>
+        <div class="form-actions"><button type="button" class="btn ghost" data-act="close-sheet">${t('Cancel')}</button><button type="submit" class="btn primary">${t('Add category')}</button></div></form>`, { title: t('Add budget category'), cls: 'sheet-form' });
+      setTimeout(() => { const n = document.querySelector('#sheet [name="catname"]'); if (n) n.focus(); }, 250);
+    },
+    'supplier-add': (el) => { saveDraft(el.closest('form')); go('#/new/supplier?return=1'); },
+    'amt-auto': (el) => { fstate.amtManual = false; FORM_UPDATE.material(el.closest('form')); },
+    'doc-draft-del': (el) => { fstate.docs.splice(+el.dataset.i, 1); refreshDocDraft(); },
+    'doc-open': (el) => openViewer(el.dataset.id),
+    'viewer-close': () => closeViewer(),
+    'viewer-zoom': (el) => el.closest('.vw-body').classList.toggle('zoom'),
+    'doc-dl': (el) => { const d = DOCS.get(el.dataset.id); saveBlob(d.blob, docFile(d)); },
+    'doc-pdf': (el) => { const d = DOCS.get(el.dataset.id); docsPdf([d], `${proj(d.pid).name} ${d.name}`); },
+    'doc-print': (el) => docsPrint([DOCS.get(el.dataset.id)]),
+    'doc-share': async (el) => {
+      const d = DOCS.get(el.dataset.id); const file = new File([d.blob], docFile(d), { type: d.mime });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: d.name }); } catch (e) { /* cancelled */ } } else { saveBlob(d.blob, docFile(d)); toast('Sharing is not available here, so the file was downloaded'); }
+    },
+    'doc-del': (el) => { const d = DOCS.get(el.dataset.id); openSheet(`<p>Delete <b>${esc(d.name)}</b> from ${esc(proj(d.pid).name)}? It is removed from this phone and from the server at the next sync.</p><div class="two"><button class="btn ghost" data-act="close-sheet">${t('Cancel')}</button><button class="btn danger" data-act="doc-del-yes" data-id="${d.id}">${t('Delete')}</button></div>`, { title: 'Delete document' }); },
+    'doc-del-yes': async (el) => { const d = DOCS.get(el.dataset.id); await DOCS.remove(d.id); touched.push(d.id); commit(`Document deleted – ${d.name}`); closeSheet(); closeViewer(); toast('Document deleted'); render({ keepScroll: true }); },
+    'docs-pdf': (el) => { const p = proj(el.dataset.pid); docsPdf(DOCS.list(p.id), `${p.name} documents`); },
+    'docs-print': (el) => docsPrint(DOCS.list(el.dataset.pid)),
     pin: (el) => { if (pin.length >= 4) return; pin += el.dataset.d; document.querySelectorAll('.pin-dots i').forEach((d, i) => d.classList.toggle('on', i < pin.length)); if (pin.length === 4) setTimeout(unlock, 180); },
     'pin-del': () => { pin = pin.slice(0, -1); document.querySelectorAll('.pin-dots i').forEach((d, i) => d.classList.toggle('on', i < pin.length)); },
     'pin-bio': () => unlock(),
@@ -1327,8 +1523,7 @@
     'sync-now': () => doSync(),
     install: async () => { if (installEvt) { installEvt.prompt(); await installEvt.userChoice; installEvt = null; render({ keepScroll: true }); } else toast('Open your browser menu and choose “Install app” or “Add to Home screen”.'); },
     reset: () => openSheet(`<p>This removes every entry added in this browser and restores the sample data. It cannot be undone.</p><div class="two"><button class="btn ghost" data-act="close-sheet">${t('Cancel')}</button><button class="btn danger" data-act="reset-yes">Reset</button></div>`, { title: t('Reset demo data') }),
-    'reset-yes': () => { const prefs = overlay.prefs; overlay = freshOverlay(); overlay.prefs = prefs; saveOverlay(); buildDb(); closeSheet(); toast('Demo data restored'); render(); },
-    'fund-mode': (el) => { fstate.funding.mode = el.dataset.v; if (el.dataset.v === 'pocket') fstate.funding.person = fstate.funding.paidBy || 'p1'; refreshFunding(); },
+    'reset-yes': () => { const prefs = overlay.prefs; overlay = freshOverlay(); overlay.prefs = prefs; saveOverlay(); DOCS.clear(); buildDb(); closeSheet(); toast('Demo data restored'); render(); },
     radio: (el) => { const f = el.closest('form'); const g = el.closest('[data-radio]'); g.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === el)); FORM_RADIO[f.dataset.form] && FORM_RADIO[f.dataset.form](f, el.dataset.v); },
     'auto-split': (el) => { const f = el.closest('form'); const b = +f.budget.value || 0; for (const ct of SEED.categories) f['b_' + ct.id].value = Math.round(b * ct.share); FORM_UPDATE.site(f); },
     'att-mark': (el) => { const w = el.dataset.w; fstate.marks[w] = el.dataset.v; el.parentElement.querySelectorAll('button').forEach((b) => { const on = b === el; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); attSummary(); },
@@ -1351,6 +1546,8 @@
     if (el.dataset.act && ACT[el.dataset.act]) return ACT[el.dataset.act](el, e);
     if (el.dataset.actChange === 'att-reload') { const f = el.closest('form'); ui.attSite = f.pid.value; history.replaceState(null, '', `#/attendance?site=${f.pid.value}&date=${f.date.value}`); render(); return; }
     if (el.dataset.attach !== undefined) return handleAttach(el);
+    if (el.dataset.memdate) { if (el.value) { ui.memPid = el.dataset.memdate; ui.memDate = el.value; render({ keepScroll: true }); } return; }
+    if (el.dataset.docpick !== undefined) return handleDocPick(el);
     if (el.dataset.bind && el.type !== 'search') { ui[el.dataset.bind] = el.value; if (el.dataset.bind === 'fundsSite') ui.fundsPay = null; render({ keepScroll: true }); return; }
     onFormInput(e);
   });
@@ -1363,10 +1560,8 @@
     const el = e.target; const f = el.closest('form[data-form]'); if (!f) return;
     if (el.dataset.fund) {
       const st = fstate.funding;
-      if (el.dataset.fund === 'person') st.person = el.value;
+      if (el.dataset.fund === 'person') { st.person = el.value; refreshFunding(false); }
       if (el.dataset.fund === 'paidby') st.paidBy = el.value;
-      if (el.dataset.fund === 'eq') st.persons = [...f.querySelectorAll('[data-fund="eq"]:checked')].map((x) => x.value);
-      if (el.dataset.fund === 'cu') st.custom[el.dataset.p] = el.value;
       refreshFunding(false); return;
     }
     const up = FORM_UPDATE[f.dataset.form]; if (up) up(f, el);
@@ -1376,6 +1571,128 @@
     const f = e.target; if (!f.dataset.form) return; e.preventDefault();
     const fn = FORM_SUBMIT[f.dataset.form]; if (fn) fn(f);
   });
+  document.addEventListener('submit', (e) => { const f = e.target; if (!f.dataset.sheet) return; e.preventDefault(); SHEET_SUBMIT[f.dataset.sheet](f); });
+  const SHEET_SUBMIT = {
+    client(f) {
+      const err = required(f, ['cname', 'cphone']); if (err) return formError(f, err);
+      const phone = normPhone(f.cphone.value); if (!phone) return formError(f, PHONE_ERR);
+      const name = f.cname.value.trim(); const ex = db.people.find((x) => x.name.trim().toLowerCase() === name.toLowerCase());
+      if (ex && ex.role === 'Client') return formError(f, `${ex.name} is already a client. Pick them from the list.`);
+      const info = { phone, address: f.caddr.value.trim(), notes: f.cnotes2.value.trim() };
+      let c;
+      if (ex) { editRec('people', ex.id, Object.fromEntries(Object.entries(info).filter(([, v]) => v))); commit(`Client details – ${ex.name}`); c = person(ex.id); } // a partner can also be a client
+      else { c = addRec('people', { id: newId('C'), name, role: 'Client', ...info, place: f.caddr.value.split(',').slice(-2, -1)[0]?.trim() || '' }); commit(`New client – ${c.name}`); }
+      closeSheet();
+      const sf = document.querySelector('form[data-form="site"]');
+      if (sf) {
+        if (![...sf.client.options].some((o) => o.value === c.id)) sf.client.add(new Option(c.name, c.id)); sf.client.value = c.id; fstate.client = c.id;
+        sf.cphone.value = c.phone; sf.caddress.value = c.address; sf.cnotes.value = c.notes; FORM_UPDATE.site(sf);
+        sf.client.classList.add('flash'); setTimeout(() => sf.client.classList.remove('flash'), 1600);
+      }
+      toast(`${c.name} added and selected`);
+    },
+    cat(f) {
+      const err = required(f, ['catname']); if (err) return formError(f, err);
+      const name = f.catname.value.trim().replace(/\s+/g, ' ');
+      if (SEED.categories.some((ct) => ct.en.toLowerCase() === name.toLowerCase() || ct.ml === name)) return formError(f, 'This category already exists.');
+      const ct = { id: 'cx' + Date.now().toString(36), en: name, ml: name, share: 0, color: CAT_COLORS[(overlay.cats || []).length % CAT_COLORS.length], custom: true };
+      (overlay.cats ||= []).push(ct); touched.push(ct.id); commit(`New budget category – ${name}`); closeSheet();
+      const sf = document.querySelector('form[data-form="site"]'); const list = sf && sf.querySelector('[data-catlist]');
+      if (list) {
+        list.insertAdjacentHTML('beforeend', catField(ct, null)); const inp2 = sf['b_' + ct.id];
+        const more = sf.querySelector('.more-fs'); if (more) more.open = true;
+        inp2.closest('.field').classList.add('flash'); inp2.focus(); FORM_UPDATE.site(sf);
+      } else render({ keepScroll: true });
+      toast(`“${name}” added to budget categories`);
+    },
+  };
+  // ---------- project documents ----------
+  function docRecord(pid, d) {
+    return { id: newId('DOC'), pid, name: (d.name || 'Document').trim() || 'Document', kind: d.kind, mime: d.res.mime, blob: d.res.blob, size: d.res.size, origSize: d.res.origSize, w: d.res.w, h: d.res.h, thumb: d.res.thumb, date: TODAY, added: new Date().toISOString() };
+  }
+  const baseName = (n) => n.replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_-]+/g, ' ').trim();
+  function defaultDocName(kind, file, existing) {
+    if (/pdf$/i.test(file.type) || /\.pdf$/i.test(file.name)) return baseName(file.name) || 'Document';
+    const camera = /^(image|img|photo|pxl|dsc|scan|whatsapp|screenshot)[\s_\-.\d]/i.test(file.name) || /^\d/.test(file.name) || file.name.length > 50;
+    if (!camera) return baseName(file.name);
+    const n = existing.filter((x) => x.kind === kind).length + 1;
+    return `${t((DOC_KINDS.find((x) => x[0] === kind) || DOC_KINDS[5])[1])} – page ${n}`;
+  }
+  async function handleDocPick(input) {
+    const files = [...(input.files || [])]; input.value = ''; if (!files.length) return;
+    if (input.dataset.docpick === 'form') {
+      const list = fstate.docs || (fstate.docs = []);
+      const kind = list.length ? list[list.length - 1].kind : 'contract';
+      const items = files.map((file) => { const it = { name: defaultDocName(kind, file, list), kind, file }; list.push(it); return it; });
+      refreshDocDraft();
+      for (const it of items) {
+        try { it.res = await DOCS.compress(it.file); } catch (e) { it.err = e.message === 'unreadable' ? 'This file could not be read. Use a JPG, PNG or PDF.' : e.message; }
+        delete it.file; if (fstate.docs === list) refreshDocDraft();
+      }
+      return;
+    }
+    const pid = input.dataset.pid; const p = proj(pid); const existing = DOCS.list(pid).slice(); const saved = [];
+    toast(files.length > 1 ? `Compressing ${files.length} files…` : 'Compressing…');
+    let before = 0; let after = 0;
+    for (const file of files) {
+      const kind = existing.some((d) => d.kind === 'contract') ? 'other' : 'contract';
+      try {
+        const res = await DOCS.compress(file);
+        const rec = docRecord(pid, { name: defaultDocName(kind, file, existing), kind, res });
+        await DOCS.put(rec); existing.push(rec); saved.push(rec); before += res.origSize; after += res.size; touched.push(rec.id);
+      } catch (e) { toast(e.message === 'unreadable' ? `${file.name}: could not be read` : e.message); }
+    }
+    if (!saved.length) return;
+    commit(`Documents – ${p.name} (${saved.length})`);
+    toast(`${saved.length} ${saved.length === 1 ? 'document' : 'documents'} saved · ${DOCS.kb(after)}${before > after ? ` (was ${DOCS.kb(before)})` : ''}`);
+    render({ keepScroll: true });
+  }
+  function siteDocs(p) {
+    const docs = DOCS.list(p.id);
+    const head = `<div class="card docs-head">${sectionHead(t('Documents'), docs.length ? `<span class="muted small">${docs.length} · ${DOCS.kb(sum(docs, (d) => d.size))}</span>` : '')}
+      ${docPickers('site', p.id)}
+      ${docs.some((d) => d.mime === 'image/jpeg') ? `<div class="two"><button class="btn ghost" data-act="docs-pdf" data-pid="${p.id}">${icon('download', 18)} ${t('All as PDF')}</button><button class="btn ghost" data-act="docs-print" data-pid="${p.id}">${icon('printer', 18)} ${t('Print all')}</button></div>` : ''}</div>`;
+    if (!docs.length) return head + `<div class="card">${empty(t('No documents yet. Add photos of the signed contract, approved plans or permits.'), 'file')}</div>`;
+    const groups = DOC_KINDS.map(([k]) => [k, docs.filter((d) => d.kind === k)]).filter(([, l]) => l.length);
+    return head + groups.map(([k, l]) => `<div class="card">${sectionHead(`${docKind(k)} <span class="muted small">${l.length}</span>`)}<div class="doc-grid">${l.map((d) => `<button class="doc-card" data-act="doc-open" data-id="${d.id}">
+        <span class="doc-th">${d.thumb ? `<img src="${d.thumb}" alt="">` : `<span class="doc-pdf">${icon('file', 30)}<b>PDF</b></span>`}</span>
+        <b>${esc(d.name)}</b><small>${dShort(d.date)} · ${DOCS.kb(d.size)}</small>${isPending(d.id) ? `<span class="tag pend">${icon('cloudOff', 12)}${t('Waiting to upload')}</span>` : `<span class="tag good">${icon('cloudCheck', 12)}${t('Uploaded')}</span>`}</button>`).join('')}</div></div>`).join('');
+  }
+  const fileSlug = (s) => String(s).replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 60) || 'document';
+  function saveBlob(blob, name) {
+    if (EMBEDDED) { toast('This preview cannot download files. Open the app from its own address.'); return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  }
+  const docFile = (d) => `${fileSlug(proj(d.pid) ? proj(d.pid).name : 'Site')}-${fileSlug(d.name)}.${d.mime === 'application/pdf' ? 'pdf' : 'jpg'}`;
+  async function docsPdf(docs, title) {
+    try { const blob = await DOCS.toPdf(docs, title); saveBlob(blob, fileSlug(title) + '.pdf'); toast(`PDF ready · ${DOCS.kb(blob.size)}`); } catch (e) { toast(e.message); }
+  }
+  async function docsPrint(docs) {
+    const imgs = docs.filter((d) => d.mime === 'image/jpeg'); if (!imgs.length) return toast('No photos to print');
+    if (EMBEDDED) return toast('This preview cannot open the print dialog.');
+    const urls = imgs.map((d) => URL.createObjectURL(d.blob));
+    const root = document.getElementById('print-root');
+    root.innerHTML = urls.map((u, i) => `<div class="pr-doc"><img src="${u}" alt="${esc(imgs[i].name)}"></div>`).join('');
+    await Promise.all([...root.querySelectorAll('img')].map((im) => (im.decode ? im.decode().catch(() => {}) : null)));
+    window.print(); setTimeout(() => urls.forEach((u) => URL.revokeObjectURL(u)), 60000);
+  }
+  let viewerUrl = null;
+  function closeViewer() { const v = document.getElementById('viewer'); if (v) v.remove(); if (viewerUrl) { URL.revokeObjectURL(viewerUrl); viewerUrl = null; } }
+  function openViewer(id) {
+    const d = DOCS.get(id); if (!d) return; closeViewer(); closeSheet();
+    viewerUrl = URL.createObjectURL(d.blob); const isImg = d.mime === 'image/jpeg';
+    const el = document.createElement('div'); el.id = 'viewer'; el.className = 'viewer'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', d.name);
+    el.innerHTML = `<div class="vw-bar"><button class="icon-btn glass" data-act="viewer-close" aria-label="Close">${icon('back')}</button><div class="vw-t"><b>${esc(d.name)}</b><small>${docKind(d.kind)} · ${dFmt(d.date)} · ${DOCS.kb(d.size)}${d.w ? ` · ${d.w}×${d.h}` : ''}</small></div></div>
+      <div class="vw-body">${isImg ? `<img src="${viewerUrl}" alt="${esc(d.name)}" data-act="viewer-zoom" title="Tap to zoom">` : `<div class="vw-pdf">${icon('file', 56)}<p>${esc(d.name)}.pdf</p><a class="btn primary" href="${viewerUrl}" target="_blank" rel="noopener">${t('Open PDF')}</a></div>`}</div>
+      <div class="vw-actions">
+        <button data-act="doc-dl" data-id="${d.id}">${icon('download', 20)}<span>${isImg ? 'JPG' : 'PDF'}</span></button>
+        ${isImg ? `<button data-act="doc-pdf" data-id="${d.id}">${icon('file', 20)}<span>PDF</span></button>` : ''}
+        <button data-act="doc-share" data-id="${d.id}">${icon('share', 20)}<span>${t('Share')}</span></button>
+        ${isImg ? `<button data-act="doc-print" data-id="${d.id}">${icon('printer', 20)}<span>${t('Print')}</span></button>` : ''}
+        <button data-act="doc-del" data-id="${d.id}" class="danger">${icon('trash', 20)}<span>${t('Delete')}</span></button></div>`;
+    app.appendChild(el);
+  }
   function handleAttach(input) {
     const file = input.files && input.files[0]; if (!file) return;
     const f = input.closest('form'); const img = new Image(); const url = URL.createObjectURL(file);
@@ -1396,6 +1713,7 @@
     const locked = !sessionStorage.getItem('cf-unlocked');
     if (locked && !['splash', 'login'].includes(r.name)) { replaceTo('#/splash'); return; }
     const key = location.hash;
+    if (keepScroll && key === lastRoute && (r.name === 'new' || r.name === 'edit') && app.querySelector('form[data-form]')) { refreshSyncChip(); return; }
     const sc = app.querySelector('.scroll'); const prevTop = sc ? sc.scrollTop : 0;
     let v;
     switch (r.name) {
@@ -1429,13 +1747,15 @@
     const sc2 = app.querySelector('.scroll');
     if (keepScroll && key === lastRoute) sc2.scrollTop = prevTop;
     lastRoute = key;
-    if (r.name === 'new' || r.name === 'edit') { const f = app.querySelector('form[data-form]'); if (f && FORM_UPDATE[f.dataset.form]) FORM_UPDATE[f.dataset.form](f); }
+    if (r.name === 'new' || r.name === 'edit') { const f = app.querySelector('form[data-form]'); if (f && !restoreDraft(f, key) && FORM_UPDATE[f.dataset.form]) FORM_UPDATE[f.dataset.form](f); }
     if (r.name === 'attendance') attSummary();
     document.querySelectorAll('.side [data-go]').forEach((a) => a.classList.toggle('on', a.dataset.go === '#/' + r.parts.join('/')));
   }
   window.addEventListener('hashchange', () => {
     if (goingBack) depth = Math.max(0, depth - 1); else if (!replacing) depth++;
-    goingBack = false; replacing = false; closeSheet(); render();
+    goingBack = false; replacing = false; closeSheet(); closeViewer();
+    if (!/^#\/site\/[^/]+\/labour/.test(location.hash)) ui.memDate = null; // the Members tab opens on today
+    render();
   });
 
   // ================= boot =================
@@ -1445,6 +1765,7 @@
   if (!location.hash) { replacing = true; location.replace('#/splash'); }
   render();
   scheduleSync();
+  DOCS.init().then((l) => { if (l.length && /^#\/site\//.test(location.hash)) render({ keepScroll: true }); });
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => { /* not available in this context */ }));
   }

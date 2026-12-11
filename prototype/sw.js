@@ -1,8 +1,8 @@
 /* ConstructFlow service worker: app shell cached so the app opens with no signal. */
-const VERSION = 'cf-proto-v3';
+const VERSION = 'cf-proto-v7';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
-  './js/data.js', './js/i18n.js', './js/gfx.js', './js/xlsx.js', './js/app.js',
+  './js/data.js', './js/i18n.js', './js/gfx.js', './js/xlsx.js', './js/docs.js', './js/app.js',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png',
   './img/site-p1.jpg', './img/site-p2.jpg', './img/site-p3.jpg', './img/site-p4.jpg', './img/splash.jpg', './img/mat-cement.jpg', './img/mat-msand.jpg', './img/mat-psand.jpg', './img/mat-m20.jpg', './img/mat-m40.jpg', './img/mat-steel.jpg', './img/mat-bricks.jpg', './img/mat-blocks.jpg', './img/mat-tiles.jpg', './img/mat-wood.jpg',
 ];
