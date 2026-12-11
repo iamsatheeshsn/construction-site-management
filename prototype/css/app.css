@@ -750,49 +750,5 @@ body {
 .side .side-card { background: rgba(255, 255, 255, .9); border-color: rgba(255, 255, 255, .5); box-shadow: 0 24px 60px rgba(0, 6, 30, .45); }
 .side::before { content: 'Site plan · Kollam district · Sheet 01'; display: block; margin: 0 4px 10px; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: rgba(190, 210, 255, .7); }
 
-/* bottom sheets: light drafting paper */
-:root { --bg: #F1F4FC; }
-.sheet {
-  background-color: var(--bg);
-  background-image:
-    radial-gradient(420px 260px at 100% 0%, rgba(47, 107, 255, .09), transparent 70%),
-    radial-gradient(380px 300px at 0% 100%, rgba(76, 194, 31, .08), transparent 70%),
-    radial-gradient(circle at 1px 1px, rgba(20, 50, 130, .11) 1px, transparent 1.4px);
-  background-size: 100% 520px, 100% 100%, 18px 18px;
-  background-repeat: no-repeat, no-repeat, repeat;
-}
-.form-actions { background: linear-gradient(180deg, rgba(241, 244, 252, 0), #F1F4FC 30%); }
-@media (max-width: 760px) {
-  body { background: #F1F4FC; }
-}
+@media (max-width: 760px) { body { background: var(--bg); } }
 @media print { body { background: #fff !important; } }
-
-/* =====================================================================
-   Phone screens: "daylight blueprint" – a fixed scene behind the content:
-   drafting-paper sky with a blueprint dot grid, a warm sun, Western Ghats
-   hills and a line-drawn Kerala construction skyline above the tab bar
-   ===================================================================== */
-.screen:not(.splash):not(.login)::before {
-  content: ''; position: absolute; inset: 0; z-index: 0; pointer-events: none;
-  background-image:
-    url('../img/bg-phone.svg'),
-    radial-gradient(260px 220px at 100% 18%, rgba(47, 107, 255, .13), transparent 70%),
-    radial-gradient(240px 220px at 0% 62%, rgba(76, 194, 31, .10), transparent 70%),
-    radial-gradient(circle at 1px 1px, rgba(28, 60, 150, .12) 1px, transparent 1.5px),
-    linear-gradient(180deg, #F3F6FD 0%, #EDF2FC 55%, #DCE6FB calc(100% - 86px), #CFDCF9 calc(100% - 86px), #D9E3FA 100%);
-  background-size: 100% auto, auto, auto, 18px 18px, auto;
-  background-position: center bottom 86px, 0 0, 0 0, 0 0, 0 0;
-  background-repeat: no-repeat, no-repeat, no-repeat, repeat, no-repeat;
-}
-.screen:not(:has(.bnav))::before { background-position: center bottom, 0 0, 0 0, 0 0, 0 0;
-  background-image: url('../img/bg-phone.svg'), radial-gradient(260px 220px at 100% 18%, rgba(47, 107, 255, .13), transparent 70%), radial-gradient(240px 220px at 0% 62%, rgba(76, 194, 31, .10), transparent 70%), radial-gradient(circle at 1px 1px, rgba(28, 60, 150, .12) 1px, transparent 1.5px), linear-gradient(180deg, #F3F6FD 0%, #EDF2FC 55%, #DCE6FB 100%); }
-.screen > .scroll { position: relative; z-index: 1; }
-.screen > .bnav { z-index: 6; }
-/* the content sheet is solid only where it curves over the header, then lets the scene show through */
-.body { background: linear-gradient(180deg, #F1F4FC 0, #F1F4FC 70px, rgba(241, 244, 252, 0) 220px); }
-.phone { background: #F1F4FC; }
-.form-actions { background: linear-gradient(180deg, rgba(237, 242, 252, 0), rgba(237, 242, 252, .92) 35%); backdrop-filter: blur(2px); }
-/* leave room at the end of each page so the whole scene shows above the tab bar */
-.screen:has(.bnav) .body { padding-bottom: 300px; }
-/* forms: keep the scene soft so field labels stay easy to read */
-.screen:not(:has(.bnav))::before { opacity: .4; }
