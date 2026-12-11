@@ -537,7 +537,7 @@
 
   const data = {
     DATA_DATE, people, categories, suppliers, materials, projects: cleanProjects, projectBudgets, workers,
-    assignments: assignments.map(([wid, pid, from, to]) => ({ wid, pid, from, to: to === DATA_DATE ? null : to })),
+    assignments: assignments.map(([wid, pid, from, to], i) => ({ id: `AS${i + 1}`, wid, pid, from, to: to === DATA_DATE ? null : to })),
     materialReceipts, attendance, payments, adjustments, receipts, rateOn, HOLIDAYS: [...HOLIDAYS],
   };
   root.CF_SEED = data;

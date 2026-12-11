@@ -216,7 +216,7 @@
         if (s.over) out.push({ icon: 'alert', tone: 'red', title: `${p.name} is over budget`, body: `Cost to date ${inrK(s.cost)} against a budget of ${inrK(p.budget)} (over by ${inr(-s.remaining)}).`, go: `#/site/${p.id}/budget` });
         else if (s.used >= 90) out.push({ icon: 'alert', tone: 'orange', title: `${p.name} has used ${s.used}% of its budget`, body: `Cost to date ${inrK(s.cost)} against a budget of ${inrK(p.budget)}. ${inr(s.remaining)} left.`, go: `#/site/${p.id}/budget` });
         const marked = byP('attendance', p.id).some((a) => a.date === TODAY);
-        if (!marked && crewOn(p.id, TODAY).length) out.push({ icon: 'clock', tone: 'orange', title: `Attendance not marked – ${p.name}`, body: `${crewOn(p.id, TODAY).length} workers are assigned to this site today.`, go: `#/wages?site=${p.id}` });
+        if (!marked && crewOn(p.id, TODAY).length) out.push({ icon: 'clock', tone: 'orange', title: `Wages not entered – ${p.name}`, body: `${crewOn(p.id, TODAY).length} workers are assigned to this site today.`, go: `#/wages?site=${p.id}` });
         if (s.available < 150000) out.push({ icon: 'wallet', tone: 'orange', title: `Low funds – ${p.name}`, body: `Only ${inr(s.available)} available for this site.`, go: `#/site/${p.id}/funds` });
       }
       const dues = db.suppliers.map((sp) => ({ sp, due: sum(db.projects, (p) => supplierStats(sp.id, p.id).due) })).filter((x) => x.due > 50000).sort((a, b) => b.due - a.due);
@@ -251,7 +251,7 @@
   const ui = {
     sitesTab: 'active', matGroup: 'All', matSite: '', matQuery: '', matSearch: false, matLimit: 30,
     finPeriod: 'month', finFrom: '2026-10-01', finTo: TODAY, finSite: '', fundsSite: 'P1', fundsPay: null,
-    workersSite: '', workersQuery: '', reportTab: 'site', reportSite: 'P1', pnlSite: 'P4', expFilter: 'all', expLimit: 25,
+    workersSite: '', workersQuery: '', reportTab: 'site', rp: 'all', rFrom: '', rTo: '', reportSite: 'P1', pnlSite: 'P4', expFilter: 'all', expLimit: 25,
     expPeriod: 'month', expSite: '', workerTab: 'att', workerMonth: TODAY.slice(0, 7), supTab: 'ledger', actLimit: 40,
   };
   function route() {
@@ -267,12 +267,14 @@
   const replaceTo = (h) => { replacing = true; location.replace(h); };
   const back = () => { if (depth > 0) { goingBack = true; history.back(); } else replaceTo('#/home'); };
 
+  // hidden for now (kept in the code): Excel downloads, the More tab in the bottom bar, the Home menu button
+  const SHOW_EXCEL = false; const SHOW_MORE = false; const SHOW_MENU = false;
   // ================= small components =================
   const navItem = (go, ic, label, active) => `<button class="nav-it${active ? ' on' : ''}" data-go="${go}">${icon(ic, 22)}<span>${t(label)}</span></button>`;
   function bottomNav(active) {
     return `<nav class="bnav${active === 'home' ? ' dark' : ''}" aria-label="Main">${navItem('#/home', 'home', 'Home', active === 'home')}${navItem('#/sites', 'sites', 'Sites', active === 'sites')}
       <button class="fab" data-act="fab" aria-label="Add new entry">${icon('plus', 28)}</button>
-      ${navItem('#/reports', 'reports', 'Reports', active === 'reports')}${navItem('#/more', 'more', 'More', active === 'more')}</nav>`;
+      ${navItem('#/reports', 'reports', 'Reports', active === 'reports')}${SHOW_MORE ? navItem('#/more', 'more', 'More', active === 'more') : `<button class="nav-it" data-act="wages-pick">${icon('users', 22)}<span>${t('Wages')}</span></button>`}</nav>`;
   }
   function syncChip() {
     const n = overlay.pending.length;
@@ -403,6 +405,7 @@
       <button data-go="#/new/expense?site=${pid}"><span class="qa-ic blue">${icon('receipt', 22)}</span>${t('Add Expense')}</button>
       <button data-go="#/new/receipt?site=${pid}"><span class="qa-ic green">${icon('rupee', 22)}</span>${t('Add Income')}</button>
       <button data-go="#/new/material?site=${pid}"><span class="qa-ic orange">${icon('cart', 22)}</span>${t('Add Material')}</button>
+      <button data-act="add-workers" data-site="${pid}"><span class="qa-ic teal">${icon('hardhat', 22)}</span>${t('Add Workers')}</button>
       <button data-go="#/wages?site=${pid}"><span class="qa-ic purple">${icon('users', 22)}</span>${t('Wages')}</button></div>`;
   const wface = (w, size = 44) => (w.photo ? `<img class="w-photo" src="${w.photo}" width="${size}" height="${size}" alt="" style="width:${size}px;height:${size}px">` : face(w.name, size));
   const HOME_TILES = 9; // three rows of three; with more sites the last tile becomes "+N more"
@@ -417,7 +420,7 @@
     };
     return {
       nav: 'home', html: `<div class="hdr hdr-home hdr-slim">
-        <div class="tb"><button class="icon-btn w" data-go="#/more" aria-label="Menu">${icon('menu')}</button><div class="tb-title"></div>
+        <div class="tb">${SHOW_MENU ? `<button class="icon-btn w" data-go="#/more" aria-label="Menu">${icon('menu')}</button>` : ''}<div class="tb-title"></div>
         <div class="tb-actions"><span data-syncslot>${syncChip()}</span><button class="icon-btn w bell" data-go="#/notifications" aria-label="Notifications, ${notes} new">${icon('bell')}${notes ? `<span class="badge">${notes}</span>` : ''}</button></div></div>
         <h1 class="hello">${t('Hello')}, Shijesh <span class="wave" aria-hidden="true">👋</span></h1><p class="sub-w">${t('Manage your construction business')}</p></div>
       <div class="body">
@@ -434,7 +437,7 @@
   function siteCard(p) {
     const s = projectStats(p.id); const done = p.status === 'completed';
     return `<button class="site-card" data-go="#/site/${p.id}"><span class="sc-img">${sitePhoto(p, { building: !done })}<span class="pill ${done ? 'done' : 'act'}">${t(done ? 'Completed' : 'Active')}</span></span>
-      <span class="sc-body"><b>${esc(p.name)}</b><span class="muted">${icon('pin', 14)} ${esc(p.location)} · ${esc(p.type || '')}</span>
+      <span class="sc-body"><b>${esc(p.name)}</b><span class="muted">${icon('pin', 14)} ${esc(p.location)}${p.area ? ` · ${num(p.area)} sq ft` : ''}</span>
       <span class="row between sc-prog"><span>${t('Budget used')}</span><b class="${s.over ? 'neg' : ''}">${s.used}%</b></span>${bar(Math.min(100, s.used), s.over ? '#E5484D' : undefined)}
       <span class="sc-nums"><span><small>${t('Budget')}</small><b>${inrK(p.budget)}</b></span><span><small>${t('Spent')}</small><b>${inrK(s.cost)}</b></span><span><small>${done ? t('Profit') : t('Available')}</small><b class="${done ? (pnl(p.id).profit >= 0 ? 'pos' : 'neg') : ''}">${inrK(done ? pnl(p.id).profit : s.available)}</b></span></span>
       ${!done && s.over ? `<span class="warn">${icon('alert', 14)} Over budget by ${inr(-s.remaining)}</span>` : ''}${pendingTag(p.id)}</span></button>`;
@@ -458,7 +461,7 @@
       nav: 'sites', html: `<div class="hero">${sitePhoto(p, { building: !done })}<div class="hero-bar"><button class="icon-btn glass" data-act="back" aria-label="Back">${icon('back')}</button><h1>${t('Project Details')}</h1><button class="icon-btn glass" data-act="site-menu" data-id="${id}" aria-label="Site options">${icon('more', 20)}</button></div>
         <span class="pill ${done ? 'done' : 'act'} hero-pill">${t(done ? 'Completed' : 'Active')}</span></div>
       <div class="body pull">
-        <div class="card pd-head"><h2>${esc(p.name)}</h2><p class="muted">${icon('pin', 14)} ${esc(p.location)} · ${esc(p.type || '')}</p>
+        <div class="card pd-head"><h2>${esc(p.name)}</h2><p class="muted">${icon('pin', 14)} ${esc(p.location)}${p.area ? ` · ${num(p.area)} sq ft` : ''}</p>
           <div class="pd-dates"><span>${icon('calendar', 18)}<span><small>${t('Start')}</small><b>${dFmt(p.start)}</b></span></span><span>${icon('calendar', 18)}<span><small>${t(done ? 'Completed on' : 'Expected')}</small><b>${dFmt(done ? p.actualEnd : p.expectedEnd)}</b></span></span></div>
           <div class="pd-tiles"><span class="tile">${icon('target', 18)}<span><small>${t('Budget')}</small><b>${inr(p.budget)}</b></span></span><span class="tile">${icon('pie', 18)}<span><small>${t('Spent')}</small><b>${inr(s.cost)}</b></span></span></div>
         </div>
@@ -482,7 +485,7 @@
         ['Client', `<a href="#/person/${p.client}">${esc(cl.name)}</a>`],
         cl.phone && [t('Client phone'), `<a href="tel:${esc(cl.phone.replace(/[^\d+]/g, ''))}">${esc(cl.phone)}</a>`],
         (cl.address || cl.place) && [t('Client address'), `<span class="pre">${esc(cl.address || cl.place)}</span>`],
-        ['Contract value', inr(p.contract)], ['Built-up area', `${num(p.area)} sqft`],
+        p.area && [t('Area (sq ft)'), `${num(p.area)} sq ft`],
         ['Funds received', inr(s.received)], ['Funds available', inr(s.available), 'hl'],
         ['Supplier dues', inr(s.supDue)], ['Wages due', inr(s.wageDue)],
         [t('Budget used'), `${s.used}% <span class="tag ${s.over ? 'bad' : 'good'}">${s.over ? t('Over budget') : t('Within budget')}</span>`],
@@ -543,11 +546,11 @@
       <button class="btn green block" data-go="#/new/receipt?site=${p.id}${tab === 'loans' ? '&type=investment' : ''}">${icon('plus', 20)} ${tab === 'loans' ? t('Add Loan') : t('Receive Funds')}</button>
       <button class="btn ghost block" data-act="funds-site" data-v="${p.id}">${t('Fund Utilization')} ${icon('chevron', 16)}</button>`;
   }
-  // one loan: who lent it, what it was for and under which contract (no client details)
+  // one loan: who lent it, the notes, date and mode (no client details)
   function loanCard(r, p) {
     const pr = person(r.person);
     return `<div class="card loan-card"><div class="lc-top">${face(pr.name, 40)}<span class="li-main"><b>${esc(pr.name)}</b><span>${esc(pr.role)}${pr.phone ? ` · ${esc(pr.phone)}` : ''}</span></span><span class="li-amt pos">${inr(r.amount)}</span></div>
-      ${kv([[t('Event'), esc(r.note || '—')], [t('Contract'), esc(r.contract || `${p.name} – construction contract`)], [t('Date'), dFmt(r.date)], [t('Payment mode'), `${esc(r.mode)}${r.ref && r.ref !== r.note ? ` · ${esc(r.ref)}` : ''}`]])}${pendingTag(r.id)}</div>`;
+      ${kv([[t('Notes'), `<span class="pre">${esc(r.note || '—')}</span>`], [t('Date'), dFmt(r.date)], [t('Payment mode'), `${esc(r.mode)}${r.ref && r.ref !== r.note ? ` · ${esc(r.ref)}` : ''}`]])}${pendingTag(r.id)}</div>`;
   }
   function siteLabour(p) {
     const done = p.status === 'completed'; const last = done ? p.actualEnd : TODAY;
@@ -593,9 +596,7 @@
   function pnlStatement(pid) {
     const r = pnl(pid); const p = r.p; const done = p.status === 'completed';
     return `${kv([
-      ['Contract value', inr(r.contract)],
       ['Income received', inr(r.revenue), 'hl'],
-      r.receivable > 0 ? ['Still receivable from client', inr(r.receivable)] : null,
       ['Loans from partners', `${inr(r.investment)} <span class="muted small">(to be repaid, not income)</span>`],
     ])}<h3 class="h3">Final project cost</h3>${kv([
       ['Cash paid out', inr(r.cashPaid)], ['+ Pending supplier payments', inr(r.supDue)], ['+ Wages due to workers', inr(r.wageDue)],
@@ -811,40 +812,70 @@
   }
 
   // ---------- reports ----------
+  // ---------- Reports date range: every figure, chart and download on Reports covers only entries dated in the range ----------
+  const DATED = ['materialReceipts', 'attendance', 'payments', 'adjustments', 'receipts'];
+  function repRange() {
+    const m0 = TODAY.slice(0, 7) + '-01';
+    if (ui.rp === 'month') return { from: m0, to: TODAY };
+    if (ui.rp === 'last') { const end = addDays(m0, -1); return { from: end.slice(0, 7) + '-01', to: end }; }
+    if (ui.rp === 'year') return { from: TODAY.slice(0, 4) + '-01-01', to: TODAY };
+    if (ui.rp === 'custom' && (ui.rFrom || ui.rTo)) return { from: ui.rFrom || '', to: ui.rTo || '' };
+    return null;
+  }
+  const rangeLabel = (r) => (!r ? t('All dates') : r.from && r.to ? `${dFmt(r.from)} – ${dFmt(r.to)}` : r.from ? `${t('From')} ${dFmt(r.from)}` : `${t('Up to')} ${dFmt(r.to)}`);
+  // run fn on a copy of the data that holds only the entries dated inside the range
+  function withRange(r, fn) {
+    if (!r) return fn();
+    const full = db; db = { ...full }; for (const tb of DATED) db[tb] = full[tb].filter((x) => inRange(x.date, r)); memo.clear();
+    try { return fn(); } finally { db = full; memo.clear(); }
+  }
+  function rangeCard(r) {
+    return `<div class="card rng-card"><div class="rng-h">${icon('calendar', 16)}<b>${t('Date range')}</b><span class="muted small">${rangeLabel(r)}</span></div>
+      ${chips('rep-range', [['all', t('All dates')], ['month', t('This Month')], ['last', t('Last Month')], ['year', t('This Year')]], ui.rp)}
+      <div class="two rng-dates"><label class="field"><span class="lbl">${t('From')}</span><input type="date" data-rdate="from" value="${r ? r.from : ''}" max="${TODAY}" aria-label="${t('From')}"></label>
+        <label class="field"><span class="lbl">${t('To')}</span><input type="date" data-rdate="to" value="${r ? r.to : ''}" max="${TODAY}" aria-label="${t('To')}"></label></div>
+      ${r ? `<p class="muted small rng-note">${t('Only entries dated in this range are counted, including dues and balances.')}</p>` : ''}</div>`;
+  }
   function vReports() {
-    const tab = ui.reportTab;
+    const tab = ui.reportTab; const rng = repRange();
+    if (tab === 'other') return reportsView(tab, rng);
+    return withRange(rng, () => reportsView(tab, rng));
+  }
+  function reportsView(tab, rng) {
     let body = '';
+    const rMonths = (start, end) => (rng ? monthsBetween((rng.from || start).slice(0, 7), (rng.to || end).slice(0, 7)).slice(-12) : null);
     if (tab === 'site') {
       const pid = ui.reportSite; const s = projectStats(pid); const p = s.p;
       body = `${sel('reportSite', siteOptions(false), pid, 'data-bind="reportSite" class="mini wide" aria-label="Site"')}
-        <div class="card">${sectionHead(esc(p.name))}${kv([[t('Total Amount') + ' received', inr(s.received)], ['  of which client revenue', inr(s.revenue)], ['  of which partner loans', inr(s.investment)], [t('Cost to date'), inr(s.cost)], ['Cash paid out', inr(s.paid)], [t('Available'), inr(s.available), 'hl'], ['Supplier outstanding', inr(s.supDue)], [t('Wages due'), inr(s.wageDue)]])}</div>
+        <div class="card">${sectionHead(esc(p.name))}${kv([[t('Total Amount') + ' received', inr(s.received)], ['  of which client revenue', inr(s.revenue)], ['  of which partner loans', inr(s.investment)], [rng ? 'Cost in this range' : t('Cost to date'), inr(s.cost)], ['Cash paid out', inr(s.paid)], [t('Available'), inr(s.available), 'hl'], ['Supplier outstanding', inr(s.supDue)], [t('Wages due'), inr(s.wageDue)]])}</div>
         <div class="card">${sectionHead('Where the money went')}${SEED.categories.map((ct) => `<div class="bva"><div class="row between"><span>${catName(ct.id)}</span><b>${inr(s.costs[ct.id])}</b></div>${bar(pct(s.costs[ct.id], s.cost), ct.color, true)}</div>`).join('')}</div>
         <div class="card">${sectionHead('Contributions & utilization')}<table class="tbl"><thead><tr><th>Person</th><th class="r">${t('Received')}</th><th class="r">${t('Used')}</th><th class="r">${t('Balance')}</th></tr></thead><tbody>${projectPeople(pid).map((pr) => { const f = personFunds(pr.id, pid); return `<tr><td>${esc(pr.name)}</td><td class="r">${inrK(f.received)}</td><td class="r">${inrK(f.used)}</td><td class="r">${inr(f.balance)}</td></tr>`; }).join('')}</tbody></table></div>
         <div class="card">${sectionHead('Supplier outstanding')}<table class="tbl"><tbody>${db.suppliers.map((sp) => ({ sp, ...supplierStats(sp.id, pid) })).filter((x) => x.purchases).map((x) => `<tr><td>${esc(x.sp.name)}</td><td class="r ${x.due > 0 ? 'neg' : ''}">${inr(x.due)}</td></tr>`).join('')}</tbody></table></div>`;
     } else if (tab === 'expenses') {
-      const pr = periodRange(ui.expPeriod); const pid = ui.expSite || null; const c = costs(pid, pr.cur);
-      const months = monthsBetween(addDays(TODAY, -160).slice(0, 7), TODAY.slice(0, 7)).slice(-6);
-      body = `${chips('exp-period', [['month', t('This Month')], ['year', t('This Year')]], ui.expPeriod)}${sel('expSite', siteOptions(true), ui.expSite, 'data-bind="expSite" class="mini wide" aria-label="Site"')}
+      const pid = ui.expSite || null; const c = costs(pid);
+      const months = rMonths(TODAY, TODAY) || monthsBetween(addDays(TODAY, -160).slice(0, 7), TODAY.slice(0, 7)).slice(-6);
+      body = `${sel('expSite', siteOptions(true), ui.expSite, 'data-bind="expSite" class="mini wide" aria-label="Site"')}
         <div class="card donut-card">${donut(SEED.categories.map((ct) => ({ v: c[ct.id], color: ct.color })))}<ul class="legend">${SEED.categories.map((ct) => `<li><i style="background:${ct.color}"></i>${catName(ct.id)}<b>${pct(c[ct.id], c.total)}%</b></li>`).join('')}</ul></div>
-        <div class="card">${kv(SEED.categories.map((ct) => [catName(ct.id), inr(c[ct.id])]).concat([[t('Total Expenses'), inr(c.total), 'tot']]))}<p class="muted small">${pr.label}</p></div>
+        <div class="card">${kv(SEED.categories.map((ct) => [catName(ct.id), inr(c[ct.id])]).concat([[t('Total Expenses'), inr(c.total), 'tot']]))}<p class="muted small">${rangeLabel(rng)}</p></div>
         <div class="card">${sectionHead('Monthly cost')}${barChart(months.map((m) => ({ label: MONTHS[+m.slice(5) - 1], v: costs(pid, { from: m + '-01', to: m + '-31' }).total })))}</div>`;
     } else if (tab === 'pnl') {
       const pid = ui.pnlSite; const r = pnl(pid); const p = r.p;
-      const months = p.start <= TODAY ? monthsBetween(p.start, p.status === 'completed' ? p.actualEnd : TODAY).slice(-6) : [];
+      const pEnd = p.status === 'completed' ? p.actualEnd : TODAY;
+      const months = p.start <= TODAY ? (rMonths(p.start, pEnd) || monthsBetween(p.start, pEnd).slice(-6)) : [];
       body = `${sel('pnlSite', siteOptions(false), pid, 'data-bind="pnlSite" class="mini wide" aria-label="Site"')}
-        <div class="card"><h2 class="h2">${p.status === 'completed' ? t('Final Project Profit & Loss') : 'Profit & Loss (draft)'}</h2>
+        <div class="card"><h2 class="h2">${rng ? `${t('Profit & Loss')} – ${rangeLabel(rng)}` : p.status === 'completed' ? t('Final Project Profit & Loss') : 'Profit & Loss (draft)'}</h2>
           <div class="pl-line"><span class="pl-ic up">${icon('up', 22)}</span><div><b>${inr(r.revenue)}</b><span>${t('Total Income')}</span></div></div>
           <div class="pl-line"><span class="pl-ic dn">${icon('down', 22)}</span><div><b class="neg">${inr(r.finalCost)}</b><span>${t('Total Expenses')}</span></div></div>
           <div class="pl-line win ${r.profit >= 0 ? '' : 'loss'}"><span class="pl-ic tr">${icon('trophy', 24)}</span><div><b>${inr(r.profit)}</b><span>${r.profit >= 0 ? t('Profit') : t('Loss')}${p.status === 'completed' ? '' : ' so far'}</span></div></div>
           ${months.length ? '' : empty('No costs recorded yet.', 'trend')}${barChart(months.map((m) => ({ label: MONTHS[+m.slice(5) - 1], v: costs(pid, { from: m + '-01', to: m + '-31' }).total })))}</div>
         <div class="card">${sectionHead('Statement')}${pnlStatement(pid)}</div>`;
     } else {
-      const rpt = (r, ic, title, sub) => `<div class="rpt"><span class="li-ic tone-blue">${icon(ic, 20)}</span><div class="grow"><b>${title}</b><span>${sub}</span></div><button class="mini-btn" data-act="export-x" data-r="${r}" aria-label="${title} – Excel">${icon('sheet', 16)} Excel</button><button class="mini-btn" data-act="export-p" data-r="${r}" aria-label="${title} – PDF">${icon('printer', 16)} PDF</button></div>`;
+      const rpt = (r, ic, title, sub) => `<div class="rpt"><span class="li-ic tone-blue">${icon(ic, 20)}</span><div class="grow"><b>${title}</b><span>${sub}</span></div>${SHOW_EXCEL ? `<button class="mini-btn" data-act="export-x" data-r="${r}" aria-label="${title} – Excel">${icon('sheet', 16)} Excel</button>` : ''}<button class="mini-btn" data-act="export-p" data-r="${r}" aria-label="${title} – PDF">${icon('printer', 16)} PDF</button></div>`;
       body = `<div class="card">${rpt('suppliers', 'truck', 'Supplier outstanding', 'Purchases, payments and dues by site')}${rpt('workers', 'users', 'Worker payments', 'Days, wages, advances and dues')}${rpt('funds', 'split', 'Fund utilization', 'Each person’s money received, used and left')}${rpt('materials', 'cart', 'Material purchases', 'Site-wise and date-wise register')}${rpt('budget', 'target', 'Budget vs actual', 'All sites, by category')}</div>`;
     }
     return {
       nav: 'reports', html: `${topbar(t('Reports'), { backBtn: false, lead: 'barchart', actions: tab !== 'other' ? `<button class="icon-btn w" data-act="export-tab" aria-label="${t('Download Report')}">${icon('download')}</button>` : '' })}
-      <div class="body">${chips('report-tab', [['site', t('Site-wise')], ['expenses', t('Expenses')], ['pnl', t('Profit & Loss')], ['other', t('More')]], tab)}${body}
+      <div class="body">${chips('report-tab', [['site', t('Site-wise')], ['expenses', t('Expenses')], ['pnl', t('Profit & Loss')], ['other', t('More')]], tab)}${rangeCard(rng)}${body}
       ${tab !== 'other' ? `<button class="btn primary block" data-act="export-tab">${icon('download', 18)} ${t('Download Report')}</button>` : ''}</div>`,
     };
   }
@@ -1008,26 +1039,24 @@
       <div data-paidnow hidden>${field(t('Payment mode'), sel('mode', MODES, 'UPI'))}${fundingSection()}</div>`);
   }
   const MAT_UNITS = ['Nos', 'Bags', 'cft', 'kg', 'Tonne', 'sqft', 'sqm', 'Metre', 'Feet', 'Litre', 'Load', 'Box', 'Set'];
-  const VEHICLES = ['Tipper lorry', 'Lorry', 'Mini lorry', 'Pickup van', 'Goods autorickshaw', 'Tractor with trailer', 'Water tanker', 'JCB backhoe loader', 'Hitachi excavator', 'Road roller', 'Concrete mixer & vibrator', 'Centering & shuttering', 'Scaffolding', 'Water pump', 'Tile cutter & grinder', 'Drilling machine & breaker'];
   function fExpense(q) {
     const pid = q.site || (activeProjects()[0] || {}).id;
     fstate = { kind: 'expense' };
     const others = SEED.categories.filter((ct) => !['transport', 'materials', 'labour'].includes(ct.id));
     const cats = [['transport', catName('transport')]].concat(others.map((ct) => [ct.id, catName(ct.id)]), [['materials', 'Materials (cash purchase)'], ['labour', 'Labour (contract work)']]);
-    const vehicles = [...new Set(VEHICLES.concat(db.payments.filter((x) => x.vehicle).map((x) => x.vehicle)))];
-    const payees = [...new Set(db.payments.filter((x) => x.paidTo).map((x) => x.paidTo))];
     return formShell(t('Add Expense'), 'expense', `
       ${field(t('Site') + ' *', sel('pid', siteOptions(false, true), pid))}
       ${selAdd(t('Expense category') + ' *', 'cat', cats, q.cat || 'transport', 'cat-add', t('Add new category'))}
-      <div data-tr>${field(t('Equipment / vehicle') + ' *', `<input name="vehicle" list="vehicles" autocomplete="off" placeholder="e.g. Tipper lorry"><datalist id="vehicles">${vehicles.map((v) => `<option value="${esc(v)}">`).join('')}</datalist>`, 'Pick from the list or type your own')}</div>
+      <div data-tr>${field(t('Equipment / vehicle') + ' *', `<input name="vehicle" type="text" autocomplete="off" maxlength="80" placeholder="e.g. Tipper lorry, JCB backhoe loader">`, 'Type the equipment or vehicle used')}</div>
       <div data-ntr hidden>${field(t('Description') + ' *', inp('desc', 'text', '', 'placeholder="e.g. KSEB electricity bill (site)"'))}</div>
       <div class="two">${field(t('Date') + ' *', inp('date', 'date', today(), `max="${TODAY}"`))}${field(t('Amount') + ' (₹) *', inp('amount', 'number', '', 'min="1" step="1" inputmode="numeric" required'))}</div>
-      ${field(`${t('Paid to / person name')}<span data-trreq> *</span>`, `<input name="paidTo" list="payees" autocomplete="off" placeholder="e.g. Shibu K. (tipper driver)"><datalist id="payees">${payees.map((v) => `<option value="${esc(v)}">`).join('')}</datalist>`, '<span data-out="payhint">Who received the money or did the work</span>', 'key-field')}
+      ${field(`${t('Paid to / person name')}<span data-trreq> *</span>`, `<input name="paidTo" type="text" autocomplete="off" maxlength="80" placeholder="e.g. Shibu K. (tipper driver)">`, '<span data-out="payhint">Who received the money or did the work</span>', 'key-field')}
       <div data-tr>${field(t('Driver / provider details'), inp('paidToInfo', 'text', '', 'placeholder="Phone, vehicle no. e.g. KL-02 BC 4417 · 94471 30982" autocomplete="off"'))}</div>
       ${field(t('Additional details'), '<textarea name="notes" rows="2" maxlength="500" placeholder="e.g. Debris removal, 3 trips to Kundara"></textarea>')}
       ${field(t('Payment mode'), sel('mode', MODES, 'Cash'))}
       <p class="note" data-out="pfund"></p>${attachField()}`);
   }
+  const RC_NOTE_INCOME = 'e.g. Stage: Plastering complete'; const RC_NOTE_LOAN = 'e.g. Additional capital for roof slab, repay by March';
   const INCOME_HINT = 'Money received from the client. Counted as project income.';
   const LOAN_HINT = 'Your own money, or a loan from a partner or another person. Kept separate from client income.';
   // who can appear in "Received from": clients for income, everyone else (owner, partners, others) for loans
@@ -1046,9 +1075,7 @@
       ${field(`<span data-out="fromlbl">${loan ? t('Lent by') : t('Client')}</span>`, sel('person', rcPeople(type, pid), loan ? 'p1' : cl), `<a href="#/new/person">+ ${t('Add Person')}</a>`)}
       <div class="two">${field(t('Date'), inp('date', 'date', today(), `max="${TODAY}"`))}${field(t('Amount') + ' (₹)', inp('amount', 'number', '', 'min="1" step="1" inputmode="numeric" required'))}</div>
       <div class="two">${field(t('Payment mode'), sel('mode', MODES, 'Bank Transfer'))}${field('Reference / UTR', inp('ref', 'text', '', 'autocomplete="off"'))}</div>
-      <div data-loanonly ${loan ? '' : 'hidden'}>${field(t('Event'), inp('event', 'text', '', 'placeholder="e.g. Additional capital – roof slab"'), 'What the money is for')}
-        ${field(t('Contract'), inp('contract', 'text', '', 'placeholder="e.g. Loan agreement dated 01 Dec 2026"'), 'Leave blank to use this site’s construction contract')}</div>
-      <div data-incomeonly ${loan ? 'hidden' : ''}>${field('Note', inp('note', 'text', '', 'placeholder="e.g. Stage: Plastering complete"'))}</div>`);
+      ${field(t('Notes'), `<textarea name="note" rows="3" maxlength="500" placeholder="${loan ? RC_NOTE_LOAN : RC_NOTE_INCOME}"></textarea>`)}`);
   }
   function fSupplierPay(q) {
     const sid = q.supplier || db.suppliers[0].id;
@@ -1109,10 +1136,13 @@
       <fieldset class="fs"><legend>${icon('sites', 16)} ${t('Project details')}</legend>
       ${field(t('Site / project name') + ' *', inp('name', 'text', p ? p.name : '', 'required maxlength="80" placeholder="e.g. Sea Breeze Villa" autocomplete="off"'))}
       ${field(t('Site location') + ' *', inp('location', 'text', p ? p.location : '', 'placeholder="e.g. Kottiyam, Kollam" required autocomplete="off"'), 'Village / town and district')}
+      ${field(t('Area (sq ft)') + ' *', inp('area', 'number', p && p.area ? p.area : '', 'min="1" step="1" inputmode="numeric" required placeholder="e.g. 2450"'), 'Built-up area of the building')}
       ${field(t('Project description / other details'), `<textarea name="desc" rows="3" maxlength="1000" placeholder="e.g. G+1 house, 4 BHK, 2,450 sqft, pile foundation, plot 12 cents">${esc(p ? p.desc || '' : '')}</textarea>`)}
       <div class="two">${field(t('Start date') + ' *', inp('start', 'date', p ? p.start : TODAY, 'required'))}${field(t('Expected end date') + ' *', inp('expectedEnd', 'date', p ? p.expectedEnd : '', 'required'))}</div>
       ${field(t('Total project budget') + ' (₹) *', inp('budget', 'number', p ? p.budget : '', 'min="1" step="1" inputmode="numeric" required placeholder="e.g. 4500000"'), '<span data-out="blakh">Estimated cost of the whole project</span>')}
       </fieldset>
+      <details class="fs bud-fs"${id ? ' open' : ''}><summary>${t('Budget by category (optional)')}</summary><div class="sub-fs"><div class="cat-list" data-catlist>${SEED.categories.map((ct) => catField(ct, b)).join('')}</div><button type="button" class="add-cat" data-act="cat-add">${icon('plus', 18)} ${t('Add budget category')}</button><p class="hint" data-out="bsum"></p><button type="button" class="mini-btn" data-act="auto-split">Auto-split from budget</button><p class="hint">Categories left blank share the rest of the budget in typical Kerala house proportions.</p></div>
+      </details>
       <fieldset class="fs"><legend>${icon('user', 16)} ${t('Client details')}</legend>
       ${selAdd(t('Client') + ' *', 'client', [['', t('Select a client…')]].concat(clients.map((x) => [x.id, x.name])), cl ? cl.id : '', 'client-add', t('Add new client'), '<span data-out="clhint">Choose a client, or tap + to add a new one</span>', 'required')}
       ${field(t('Client phone number') + ' *', inp('cphone', 'tel', cl ? cl.phone || '' : '', 'inputmode="tel" autocomplete="off" placeholder="e.g. 94471 23456" required'))}
@@ -1125,19 +1155,15 @@
       ${docPickers('form')}
       <div data-docdraft>${docDraftHtml()}</div>
       </fieldset>
-      <details class="fs more-fs"${id ? ' open' : ''}><summary>${t('More details (optional)')}</summary>
-      <div class="two">${field('Building type', inp('type', 'text', p ? p.type : 'G+1 Residence'))}${field('Built-up area (sqft)', inp('area', 'number', p ? p.area : '', 'min="0" inputmode="numeric"'))}</div>
-      ${field('Contract value (₹)', inp('contract', 'number', p ? p.contract : '', 'min="0" inputmode="numeric"'), 'Amount the client agreed to pay, if fixed')}
-      <div class="sub-fs"><b>Budget by category</b><div class="cat-list" data-catlist>${SEED.categories.map((ct) => catField(ct, b)).join('')}</div><button type="button" class="add-cat" data-act="cat-add">${icon('plus', 18)} ${t('Add budget category')}</button><p class="hint" data-out="bsum"></p><button type="button" class="mini-btn" data-act="auto-split">Auto-split from budget</button><p class="hint">Categories left blank share the rest of the budget in typical Kerala house proportions.</p></div>
-      </details>
       ${id ? `<fieldset class="fs"><legend>${t('Status')}</legend>${field(t('Status'), sel('status', [['active', t('Active')], ['completed', t('Completed')]], p.status), 'Mark the site Completed when the work is handed over. Its final profit and loss is then shown.')}</fieldset>` : ''}`, id ? t('Save') : t('Create site'));
   }
-  function fWorker() {
+  function fWorker(q = {}) {
+    const fixed = proj(q.site); // opened from a site: the worker joins that site
     fstate = { kind: 'worker' };
-    return formShell(t('Add Worker'), 'worker', `${field('Name', inp('name', 'text', '', 'required'))}
+    return formShell(t('Add Worker'), 'worker', `${field(t('Name') + ' *', inp('name', 'text', '', 'required autocomplete="off"'))}
       <div class="two">${field('Trade', sel('trade', ['Mason', 'Head Mason', 'Helper', 'Carpenter', 'Bar Bender', 'Painter', 'Tiles Worker', 'Plumber', 'Electrician'].map((x) => [x, x]), 'Helper'))}${field(t('Daily Wage') + ' (₹)', inp('wage', 'number', '900', 'min="1" inputmode="numeric" required'))}</div>
       <div class="two">${field('Phone', inp('phone', 'tel', '', 'inputmode="tel" pattern="[0-9 ]{10,12}"'))}${field('Home town', inp('from', 'text', ''))}</div>
-      ${field('Assign to site', sel('pid', siteOptions(false, true), activeProjects()[0].id))}
+      ${fixed ? `<div class="field"><span class="lbl">${t('Site')}</span><div class="fixed-site">${icon('sites', 16)}<b>${esc(fixed.name)}</b></div><input type="hidden" name="pid" value="${fixed.id}"></div>` : field('Assign to site', sel('pid', siteOptions(false, true), activeProjects()[0].id))}
       <div class="field"><span class="lbl">${t('Photo')}</span><label class="attach wp-attach"><img class="wp-prev" alt="" hidden>${icon('camera', 20)}<span>Take photo or choose file (optional)</span><input type="file" accept="image/*" capture="user" data-wphoto=""></label><input type="hidden" name="photo"></div>`);
   }
   function fSupplier(q = {}) {
@@ -1155,40 +1181,66 @@
       <div class="two">${field('Phone', inp('phone', 'tel', '', 'inputmode="tel"'))}${field('Place', inp('place', 'text', ''))}</div>`);
   }
   // Site → Wages: every worker on the site for one day, marked Present / Half Day / Absent, with the pay for each
+  // Site → Wages: every worker on the site for one day, with a box to type the wages paid for that day
   function fWages(q) {
     const p = proj(q.site) || activeProjects()[0]; if (!p) return vNotFound();
     const done = p.status === 'completed'; const last = done ? p.actualEnd : TODAY;
     const date = q.date && q.date >= p.start && q.date <= last ? q.date : last;
     const crew = crewOn(p.id, date);
-    fstate = { kind: 'attendance', pid: p.id, date, marks: Object.fromEntries(crew.map((w) => { const a = attOn(w.id, p.id, date); return [w.id, a ? a.status : '']; })) };
-    const OPTS = [['present', t('Present')], ['half', t('Half Day')], ['absent', t('Absent')]];
-    return formShell(t('Daily Wages'), 'attendance', `
+    fstate = { kind: 'wages', pid: p.id, date };
+    return formShell(t('Daily Wages'), 'wages', `
       <div class="card wg-head"><small>${t('Daily Wages')} – ${t('Site')}</small><b>${esc(p.name)}</b>
-        <label class="wg-date">${icon('calendar', 16)}<span><small>${t('Attendance date')}</small><b>${dFmt(date)}${date === TODAY ? ` · ${t('Today')}` : ''}</b></span>${icon('chevron', 14)}<input type="date" name="date" value="${date}" min="${p.start}" max="${last}" data-act-change="wages-reload" aria-label="${t('Attendance date')}"></label>
+        <label class="wg-date">${icon('calendar', 16)}<span><small>${t('Date')}</small><b>${dFmt(date)}${date === TODAY ? ` · ${t('Today')}` : ''}</b></span>${icon('chevron', 14)}<input type="date" name="date" value="${date}" min="${p.start}" max="${last}" data-act-change="wages-reload" aria-label="${t('Date')}"></label>
         <input type="hidden" name="pid" value="${p.id}">
-        <div class="row between"><span class="wg-count">${crew.length} ${crew.length === 1 ? t('Worker') : t('Workers')}</span>${crew.length ? `<button type="button" class="mini-btn" data-act="att-all">${icon('check', 14)} ${t('Mark all present')}</button>` : ''}</div></div>
-      <div class="wg-list">${crew.map((w) => `<div class="card wg-row" data-w="${w.id}">
-          <div class="wg-top">${wface(w, 48)}<span class="wg-who"><b>${esc(w.name)}</b><small>${t('Daily wage worker')} · ${esc(w.trade)}</small><small>${inr(w.wage)} / ${t('day')}</small></span>
-            <span class="wg-pay"><small>${t('Payment')}</small><b data-out="pay-${w.id}">—</b></span></div>
-          <div class="wg-seg tri" role="group" aria-label="Attendance for ${esc(w.name)}">${OPTS.map(([v, l]) => `<button type="button" class="t-${v}${fstate.marks[w.id] === v ? ' on' : ''}" data-act="att-mark" data-w="${w.id}" data-v="${v}" aria-pressed="${fstate.marks[w.id] === v}">${l}</button>`).join('')}</div></div>`).join('') || `<div class="card">${empty('No workers are assigned to this site on this day.', 'users')}</div>`}</div>
-      ${crew.length ? `<div class="card wg-total"><div class="wg-tl"><span data-out="attsum"></span><b>${t('Total wages for the day')}</b></div><b class="wg-sum" data-out="wagesum">₹0</b></div>` : ''}`, t('Save attendance'));
+        <span class="wg-count">${crew.length} ${crew.length === 1 ? t('Worker') : t('Workers')}</span></div>
+      <div class="wg-list">${crew.map((w) => { const a = attOn(w.id, p.id, date);
+        return `<div class="card wg-row" data-w="${w.id}">${wface(w, 48)}<span class="wg-who"><b>${esc(w.name)}</b><small>${esc(w.trade)}</small><small>${inr(w.wage)} / ${t('day')}</small></span>
+          <label class="wg-amt"><span>₹</span><input type="number" name="w_${w.id}" value="${a ? a.wage : ''}" min="0" step="1" inputmode="numeric" placeholder="${w.wage}" aria-label="${t('Wages')} – ${esc(w.name)}"></label></div>`; }).join('') || `<div class="card">${empty('No workers are assigned to this site on this day.', 'users')}</div>`}</div>
+      ${crew.length ? `<div class="card wg-total"><div class="wg-tl"><span data-out="wgcount"></span><b>${t('Total wages for the day')}</b></div><b class="wg-sum" data-out="wagesum">₹0</b></div>` : ''}`, t('Save Wages'));
   }
-  function attSummary() {
-    document.querySelectorAll('.wg-row').forEach((row) => {
-      const w = worker(row.dataset.w); const st = fstate.marks[w.id]; const out = row.querySelector('[data-out^="pay-"]');
-      out.textContent = st ? inr(st === 'present' ? w.wage : st === 'half' ? w.wage / 2 : 0) : '—';
-      row.dataset.st = st || 'none';
-    });
-    const tot = document.querySelector('[data-out="wagesum"]');
-    if (tot) tot.textContent = inr(sum(Object.entries(fstate.marks), ([w, v]) => (v === 'present' ? worker(w).wage : v === 'half' ? worker(w).wage / 2 : 0)));
-    const el = document.querySelector('[data-out="attsum"]'); if (!el) return;
-    const m = Object.values(fstate.marks); const c = (v) => m.filter((x) => x === v).length; const nm = c('');
-    el.textContent = `${c('present')} ${t('Present')} · ${c('half')} ${t('Half Day')} · ${c('absent')} ${t('Absent')}${nm ? ` · ${nm} ${t('Not marked')}` : ''}`;
+  // Site → Add Workers (pop-up): pick workers from the pool (everyone not on this site today) and add them to this site
+  function addWorkersSheet(pid) {
+    const p = proj(pid); if (!p) return;
+    const title = `${t('Add Workers')} – ${esc(p.name)}`;
+    if (p.status === 'completed') return openSheet(`<p class="small muted">${t('This site is completed. Workers can only be added to active sites.')}</p>`, { title });
+    const here = new Set(crewOn(p.id, TODAY).map((w) => w.id));
+    const pool = db.workers.filter((w) => !here.has(w.id)).map((w) => ({ w, at: currentSite(w.id) }))
+      .sort((a, b) => (!!a.at - !!b.at) || a.w.name.localeCompare(b.w.name));
+    openSheet(`<form class="form" data-sheet="pool" novalidate><input type="hidden" name="pid" value="${p.id}">
+      <p class="small muted pool-sub">${here.size} ${here.size === 1 ? t('worker') : t('workers')} ${t('already on this site')}. ${t('Tick the workers to add.')}</p>
+      <button type="button" class="pool-new" data-go="#/new/worker?site=${p.id}">${icon('plus', 18)}<span><b>${t('New worker')}</b><small>${t('Not in the list? Add a new worker to this site')}</small></span>${icon('chevron', 14)}</button>
+      ${pool.length ? `<label class="search pool-search">${icon('search', 18)}<input type="search" name="pq" placeholder="${t('Search by name or trade')}" autocomplete="off" enterkeyhint="search"></label>
+      <div class="pool-list">${pool.map(({ w, at }) => `<label class="card pool-row" data-name="${esc((w.name + ' ' + w.trade).toLowerCase())}">${wface(w, 44)}
+          <span class="wg-who"><b>${esc(w.name)}</b><small>${esc(w.trade)} · ${inr(w.wage)} / ${t('day')}</small>${at ? `<small class="pool-at">${t('Now at')} ${esc(proj(at).name)}</small>` : `<small class="pool-free">${t('Free')}</small>`}</span>
+          <input type="checkbox" name="pw" value="${w.id}" data-moving="${at ? 1 : ''}" aria-label="${esc(w.name)}"></label>`).join('')}</div>
+      <p class="small muted pool-none" hidden>${t('No worker matches the search.')}</p>`
+      : `<p class="small muted">${t('Every worker is already on this site. Use New worker to add someone.')}</p>`}
+      <div class="pool-foot"><div class="pool-sum"><b data-out="poolsel">${t('No workers selected')}</b><small data-out="poolmove"></small></div>
+        <div class="form-err" role="alert"></div>
+        <div class="form-actions"><button type="button" class="btn ghost" data-act="close-sheet">${t('Cancel')}</button><button type="submit" class="btn primary"${pool.length ? '' : ' disabled'}>${t('Add to site')}</button></div></div></form>`, { title, cls: 'sheet-form sheet-pool' });
   }
+  function poolSummary() {
+    const f = document.querySelector('form[data-sheet="pool"]'); if (!f || !f.pq) return;
+    const v = f.pq.value.trim().toLowerCase(); let shown = 0;
+    f.querySelectorAll('.pool-row').forEach((r) => { const hide = v && !r.dataset.name.includes(v) && !r.querySelector('input').checked; r.hidden = !!hide; if (!hide) shown++; r.classList.toggle('on', r.querySelector('input').checked); });
+    f.querySelector('.pool-none').hidden = !!shown;
+    const sel = [...f.querySelectorAll('[name="pw"]:checked')]; const mv = sel.filter((x) => x.dataset.moving).length;
+    f.querySelector('[data-out="poolsel"]').textContent = sel.length ? `${sel.length} ${sel.length === 1 ? t('worker') : t('workers')} ${t('selected')}` : t('No workers selected');
+    f.querySelector('[data-out="poolmove"]').textContent = mv ? `${mv} ${t('will move from another site')}` : '';
+  }
+  function wagesSummary() {
+    const rows = [...document.querySelectorAll('.wg-row')]; if (!rows.length) return;
+    let tot = 0; let n = 0;
+    rows.forEach((row) => { const v = row.querySelector('input').value; const has = v !== '' && +v >= 0; row.dataset.st = has ? (+v > 0 ? 'paid' : 'zero') : 'none'; if (has) { n++; tot += Math.round(+v); } });
+    document.querySelector('[data-out="wagesum"]').textContent = inr(tot);
+    document.querySelector('[data-out="wgcount"]').textContent = `${n} of ${rows.length} ${t('entered')}`;
+  }
+
 
   // form behaviour: live updates
   const FORM_UPDATE = {
     receipt(f, el) { if (el && el.name === 'pid') FORM_RADIO.receipt(f, f.type.value); },
+    wages() { wagesSummary(); },
     material(f, el) {
       const m = mat(f.mat.value);
       if (el && el.name === 'mat') { f.sid.value = m.supplier; f.rate.value = SEED.rateOn(m.id, f.date.value || TODAY); f.querySelector('[data-out="unit"]').textContent = `(${m.unit})`; }
@@ -1247,7 +1299,7 @@
       if (v) f.type.value = v; const type = f.type.value; const loan = type !== 'revenue';
       f.querySelector('[data-out="typehint"]').textContent = loan ? LOAN_HINT : INCOME_HINT;
       f.querySelector('[data-out="fromlbl"]').textContent = loan ? t('Lent by') : t('Client');
-      f.querySelector('[data-loanonly]').hidden = !loan; f.querySelector('[data-incomeonly]').hidden = loan;
+      f.note.placeholder = loan ? RC_NOTE_LOAN : RC_NOTE_INCOME;
       const keep = f.person.value; const opts = rcPeople(type, f.pid.value);
       f.person.innerHTML = opts.map(([id, l]) => `<option value="${id}">${esc(l)}</option>`).join('');
       f.person.value = opts.some(([id]) => id === keep) && !v ? keep : (loan ? 'p1' : (proj(f.pid.value).client || (opts[0] || [''])[0]));
@@ -1281,8 +1333,8 @@
     },
     receipt(f) {
       const err = required(f, ['pid', 'person', 'date', 'amount']); if (err) return formError(f, err);
-      const loan = f.type.value !== 'revenue'; const ev = f.event.value.trim();
-      const r = addRec('receipts', { id: newId('RC'), pid: f.pid.value, person: f.person.value, date: f.date.value, amount: Math.round(+f.amount.value), type: f.type.value, mode: f.mode.value, ref: f.ref.value.trim(), ...(loan && f.contract.value.trim() ? { contract: f.contract.value.trim() } : {}), note: (loan ? ev : f.note.value.trim()) || (loan ? 'Own money / loan' : 'Client payment') });
+      const loan = f.type.value !== 'revenue';
+      const r = addRec('receipts', { id: newId('RC'), pid: f.pid.value, person: f.person.value, date: f.date.value, amount: Math.round(+f.amount.value), type: f.type.value, mode: f.mode.value, ref: f.ref.value.trim(), note: f.note.value.trim() || (loan ? 'Own money / loan' : 'Client payment') });
       if (loan) { ui.fundsTabPid = r.pid; ui.fundsTab = 'loans'; } // back on the site, show the loan just added
       commit(`Funds received – ${person(r.person).name} ${inr(r.amount)}`); done('Funds recorded');
     },
@@ -1305,7 +1357,8 @@
       commit(`${f.kind.value === 'advance' ? 'Advance' : 'Wages'} – ${worker(f.wid.value).name} ${inr(amount)}`); done('Payment saved');
     },
     site(f) {
-      const err = required(f, ['name', 'location', 'start', 'expectedEnd', 'budget', 'client', 'cphone']); if (err) return formError(f, err.replace('Client *', 'Client: choose one or tap +'));
+      const err = required(f, ['name', 'location', 'area', 'start', 'expectedEnd', 'budget', 'client', 'cphone']); if (err) return formError(f, err.replace('Client *', 'Client: choose one or tap +'));
+      if (!(+f.area.value >= 1)) return formError(f, 'Enter the area in sq ft (a whole number above 0).');
       if (f.expectedEnd.value < f.start.value) return formError(f, 'Expected end date must be after the start date.');
       if (!(+f.budget.value >= 1)) return formError(f, 'Enter the total project budget in rupees.');
       const phone = normPhone(f.cphone.value); if (!phone) return formError(f, PHONE_ERR);
@@ -1320,7 +1373,7 @@
       // categories left blank share whatever the filled-in ones have not used, in the usual proportions
       const rest = budget - sum(Object.values(bud)); const shares = sum(blank, (ct) => ct.share);
       if (rest > 0 && shares) { let left = rest; blank.forEach((ct, i) => { const v = i === blank.length - 1 ? left : Math.round((rest * ct.share) / shares / 1000) * 1000; bud[ct.id] = v; left -= v; }); }
-      const fields = { name: f.name.value.trim(), location: f.location.value.trim(), desc: f.desc.value.trim(), type: f.type.value.trim(), area: +f.area.value || 0, client: c.id, start: f.start.value, expectedEnd: f.expectedEnd.value, budget, contract: Math.round(+f.contract.value || 0) };
+      const fields = { name: f.name.value.trim(), location: f.location.value.trim(), desc: f.desc.value.trim(), area: Math.round(+f.area.value || 0), client: c.id, start: f.start.value, expectedEnd: f.expectedEnd.value, budget };
       const editing = fstate.id; const pid = editing || newId('P');
       const docs = (fstate.docs || []).filter((d) => d.res).map((d) => docRecord(pid, d));
       docs.forEach((d) => touched.push(d.id));
@@ -1361,15 +1414,20 @@
       const p = addRec('people', { id: newId('PP'), name: f.name.value.trim(), role: f.role.value, phone: f.phone.value.trim(), place: f.place.value.trim() });
       commit(`New person – ${p.name}`); done('Person added');
     },
-    attendance(f) {
-      const pid = f.pid.value; const date = f.date.value; const marks = Object.entries(fstate.marks).filter(([, v]) => v);
-      if (!marks.length) return formError(f, 'Mark at least one worker.');
-      for (const [wid, status] of marks) {
-        const w = worker(wid); const wage = status === 'present' ? w.wage : status === 'half' ? w.wage / 2 : 0;
-        const ex = attOn(wid, pid, date);
-        if (ex) { if (ex.status !== status) editRec('attendance', ex.id, { status, wage }); } else addRec('attendance', { id: newId('AT'), pid, wid, date, status, wage });
+    // one record per worker per site per day; the day counts as full / half / none from the amount against the daily wage
+    wages(f) {
+      const pid = f.pid.value; const date = f.date.value; let n = 0; let tot = 0;
+      for (const w of crewOn(pid, date)) {
+        const raw = f['w_' + w.id].value.trim(); const ex = attOn(w.id, pid, date);
+        if (raw === '' && !ex) continue;
+        if (raw !== '' && !(+raw >= 0)) return formError(f, `Enter a valid amount for ${w.name}.`);
+        const wage = raw === '' ? 0 : Math.round(+raw);
+        const status = wage <= 0 ? 'absent' : wage >= w.wage ? 'present' : 'half';
+        if (ex) { if (ex.wage !== wage || ex.status !== status) editRec('attendance', ex.id, { status, wage }); } else addRec('attendance', { id: newId('AT'), pid, wid: w.id, date, status, wage });
+        n++; tot += wage;
       }
-      commit(`Attendance – ${proj(pid).name}, ${dFmt(date)} (${marks.length} workers)`); done('Attendance saved');
+      if (!n) return formError(f, 'Enter the wages for at least one worker.');
+      commit(`Wages – ${proj(pid).name}, ${dFmt(date)} (${n} workers, ${inr(tot)})`); done('Wages saved');
     },
   };
 
@@ -1389,13 +1447,18 @@
   };
 
   // ================= exports =================
+  function rangedDef(kind, opt) {
+    const r = repRange(); const R = withRange(r, () => reportDef(kind, opt));
+    if (r) { R.title += ` (${rangeLabel(r)})`; R.summary.unshift(['Period', rangeLabel(r)]); }
+    return R;
+  }
   function reportDef(kind, opt = {}) {
     const R = { title: '', sub: `Prepared ${dFmt(TODAY)} · ConstructFlow`, summary: [], sections: [] };
     if (kind === 'site' || kind === 'pnl') {
       const pid = opt.site; const s = projectStats(pid); const p = s.p; const r = pnl(pid);
       R.title = kind === 'pnl' ? `${p.name} – ${p.status === 'completed' ? 'Final Profit & Loss Statement' : 'Profit & Loss (draft)'}` : `${p.name} – Site Financial Report`;
       R.summary = [['Site', `${p.name}, ${p.location}`], ['Client', person(p.client).name], ['Status', `${p.status === 'completed' ? 'Completed ' + dFmt(p.actualEnd) : 'Active'}`], ['Start', dFmt(p.start)],
-        ['Contract value', r.contract], ['Estimated budget', p.budget], ['Income received', r.revenue], ['Partner loans', r.investment], ['Cash paid out', r.cashPaid],
+        ['Area (sq ft)', p.area || ''], ['Estimated budget', p.budget], ['Income received', r.revenue], ['Partner loans', r.investment], ['Cash paid out', r.cashPaid],
         ['Pending supplier payments', r.supDue], ['Wages due', r.wageDue], ['Advances to recover', r.advBal], ['Final project cost', r.finalCost], [p.status === 'completed' ? 'Profit / Loss' : 'Profit so far', r.profit]];
       if (p.status !== 'completed') R.summary.push(['Budget used %', s.used], [s.over ? 'Over budget by' : 'Remaining budget', Math.abs(s.remaining)]);
       const b = db.projectBudgets[pid] || {};
@@ -1432,8 +1495,8 @@
       R.sections.push({ name: 'All sites', cols: ['Site', 'Category', 'Budget', 'Actual', 'Variance', 'Used %'], rows: db.projects.flatMap((p) => SEED.categories.map((ct) => { const b = (db.projectBudgets[p.id] || {})[ct.id] || 0; const a = costs(p.id)[ct.id]; return [p.name, ct.en, b, a, b - a, pct(a, b)]; })) });
       R.sections.push({ name: 'Budget use by site', cols: ['Site', 'Budget', 'Cost to date', 'Used %', 'Remaining'], rows: db.projects.map((p) => { const s = projectStats(p.id); return [p.name, p.budget, s.cost, s.used, s.remaining]; }) });
     } else if (kind === 'expenses') {
-      const pr = periodRange(ui.expPeriod); const pid = ui.expSite || null; const c = costs(pid, pr.cur);
-      R.title = `Expense Report – ${pid ? proj(pid).name : 'All sites'}`; R.summary = [['Period', pr.label]];
+      const pr = { cur: null }; const pid = ui.expSite || null; const c = costs(pid);
+      R.title = `Expense Report – ${pid ? proj(pid).name : 'All sites'}`;
       R.sections.push({ name: 'By category', cols: ['Category', 'Amount'], rows: SEED.categories.map((ct) => [ct.en, c[ct.id]]), total: ['Total', c.total] });
       const tp = byP('payments', pid).filter((x) => x.kind === 'expense' && x.cat === 'transport' && inRange(x.date, pr.cur)); const g = new Map();
       for (const x of tp) { const k = x.paidTo || 'Not recorded'; const e = g.get(k) || { who: k, info: x.paidToInfo || '', veh: new Set(), n: 0, amt: 0 }; if (x.vehicle) e.veh.add(x.vehicle); e.n++; e.amt += x.amount; g.set(k, e); }
@@ -1473,7 +1536,8 @@
       openSheet(`<p class="muted">${esc(reportDef(kind, opt).title)}</p><p>This shared preview cannot download files or open the print dialog. Open the prototype from its own address (the local copy) to export Excel and PDF reports.</p>`, { title: t('Download Report') });
       return;
     }
-    openSheet(`<p class="muted">${esc(reportDef(kind, opt).title)}</p><div class="two"><button class="btn green" data-act="do-export" data-f="x" data-r="${kind}" data-site="${opt.site || ''}" data-id="${opt.id || ''}">${icon('sheet', 18)} Excel</button><button class="btn primary" data-act="do-export" data-f="p" data-r="${kind}" data-site="${opt.site || ''}" data-id="${opt.id || ''}">${icon('printer', 18)} PDF</button></div><p class="muted small">PDF opens the print dialog: choose “Save as PDF”.</p>`, { title: t('Download Report') });
+    const rg = opt.rng ? ' data-rng="1"' : '';
+    openSheet(`<p class="muted">${esc((opt.rng ? rangedDef(kind, opt) : reportDef(kind, opt)).title)}</p><div class="${SHOW_EXCEL ? 'two' : ''}">${SHOW_EXCEL ? `<button class="btn green" data-act="do-export" data-f="x" data-r="${kind}" data-site="${opt.site || ''}" data-id="${opt.id || ''}"${rg}>${icon('sheet', 18)} Excel</button>` : ''}<button class="btn primary" data-act="do-export" data-f="p" data-r="${kind}" data-site="${opt.site || ''}" data-id="${opt.id || ''}"${rg}>${icon('printer', 18)} PDF</button></div><p class="muted small">PDF opens the print dialog: choose “Save as PDF”.</p>`, { title: t('Download Report') });
   }
 
   // ================= actions =================
@@ -1490,7 +1554,7 @@
       const sites = activeProjects(); if (el.dataset.site || sites.length === 1) return go(`#/wages?site=${el.dataset.site || sites[0].id}`);
       if (!sites.length) return toast('No active sites');
       openSheet(`<div class="card list flat">${sites.map((p) => { const n = crewOn(p.id, TODAY).length; const marked = byP('attendance', p.id).some((a) => a.date === TODAY);
-        return `<button class="li" data-go="#/wages?site=${p.id}"><span class="li-ic tone-purple">${icon('sites', 20)}</span><span class="li-main"><b>${esc(p.name)}</b><span>${n} ${n === 1 ? t('Worker') : t('Workers')} · ${esc(p.location)}</span></span>${n ? (marked ? `<span class="spill ok"><i></i>${t('Marked')}</span>` : `<span class="spill nm"><i></i>${t('Not marked')}</span>`) : ''}</button>`; }).join('')}</div>`, { title: `${t('Wages')} – ${t('Choose site')}` });
+        return `<button class="li" data-go="#/wages?site=${p.id}"><span class="li-ic tone-purple">${icon('sites', 20)}</span><span class="li-main"><b>${esc(p.name)}</b><span>${n} ${n === 1 ? t('Worker') : t('Workers')} · ${esc(p.location)}</span></span>${n ? (marked ? `<span class="spill ok"><i></i>${t('Entered')}</span>` : `<span class="spill nm"><i></i>${t('Not entered')}</span>`) : ''}</button>`; }).join('')}</div>`, { title: `${t('Wages')} – ${t('Choose site')}` });
     },
     'funds-tab': (el) => { ui.fundsTabPid = el.dataset.pid; ui.fundsTab = el.dataset.v; render({ keepScroll: true }); },
     'mem-mark': (el) => {
@@ -1516,6 +1580,7 @@
         <div class="form-actions"><button type="button" class="btn ghost" data-act="close-sheet">${t('Cancel')}</button><button type="submit" class="btn primary">${t('Save client')}</button></div></form>`, { title: t('Add Client'), cls: 'sheet-form' });
       setTimeout(() => { const n = document.querySelector('#sheet [name="cname"]'); if (n) n.focus(); }, 250);
     },
+    'add-workers': (el) => addWorkersSheet(el.dataset.site),
     'mat-add': (el) => {
       const f = el.closest('form'); const sid = f && f.sid ? f.sid.value : '';
       const groups = [['Cement', t('Cement')], ['Sand', t('Sand')], ['Metal', t('Metal')], ['Steel', t('Steel')], ['Bricks', t('Bricks')], ['Tiles', t('Tiles')], ['Wood', t('Wood')], ['Other', t('Other')]];
@@ -1573,16 +1638,17 @@
     'worker-tab': (el) => { ui.workerTab = el.dataset.v; render({ keepScroll: true }); },
     'report-tab': (el) => { ui.reportTab = el.dataset.v; render(); },
     'exp-period': (el) => { ui.expPeriod = el.dataset.v; render({ keepScroll: true }); },
+    'rep-range': (el) => { ui.rp = el.dataset.v; ui.rFrom = ''; ui.rTo = ''; render({ keepScroll: true }); },
     'open-report': (el) => { ui.reportTab = el.dataset.tab; if (el.dataset.tab === 'pnl') ui.pnlSite = el.dataset.site; else ui.reportSite = el.dataset.site; go('#/reports'); },
     'act-more': () => { ui.actLimit += 40; render({ keepScroll: true }); },
     'site-menu': (el) => { const id = el.dataset.id; openSheet(`<div class="card list flat"><button class="li" data-go="#/edit/site/${id}"><span class="li-ic tone-blue">${icon('edit', 20)}</span><span class="li-main"><b>Edit site & budget</b></span></button>
-      <button class="li" data-act="export" data-r="site" data-site="${id}"><span class="li-ic tone-green">${icon('download', 20)}</span><span class="li-main"><b>Site financial report</b><span>Excel or PDF</span></span></button>
-      <button class="li" data-act="export" data-r="pnl" data-site="${id}"><span class="li-ic tone-orange">${icon('trophy', 20)}</span><span class="li-main"><b>Profit & Loss statement</b><span>Excel or PDF</span></span></button></div>`, { title: proj(id).name }); },
+      <button class="li" data-act="export" data-r="site" data-site="${id}"><span class="li-ic tone-green">${icon('download', 20)}</span><span class="li-main"><b>Site financial report</b><span>${SHOW_EXCEL ? 'Excel or PDF' : 'PDF'}</span></span></button>
+      <button class="li" data-act="export" data-r="pnl" data-site="${id}"><span class="li-ic tone-orange">${icon('trophy', 20)}</span><span class="li-main"><b>Profit & Loss statement</b><span>${SHOW_EXCEL ? 'Excel or PDF' : 'PDF'}</span></span></button></div>`, { title: proj(id).name }); },
     export: (el) => exportChooser(el.dataset.r, { site: el.dataset.site, id: el.dataset.id }),
-    'export-x': (el) => exportXlsx(reportDef(el.dataset.r)),
-    'export-p': (el) => exportPdf(reportDef(el.dataset.r)),
-    'export-tab': () => { const tab = ui.reportTab; if (tab === 'site') exportChooser('site', { site: ui.reportSite }); else if (tab === 'pnl') exportChooser('pnl', { site: ui.pnlSite }); else exportChooser('expenses', {}); },
-    'do-export': (el) => { const R = reportDef(el.dataset.r, { site: el.dataset.site, id: el.dataset.id }); closeSheet(); if (el.dataset.f === 'x') exportXlsx(R); else exportPdf(R); },
+    'export-x': (el) => exportXlsx(rangedDef(el.dataset.r, {})),
+    'export-p': (el) => exportPdf(rangedDef(el.dataset.r, {})),
+    'export-tab': () => { const tab = ui.reportTab; if (tab === 'site') exportChooser('site', { site: ui.reportSite, rng: 1 }); else if (tab === 'pnl') exportChooser('pnl', { site: ui.pnlSite, rng: 1 }); else exportChooser('expenses', { rng: 1 }); },
+    'do-export': (el) => { const opt = { site: el.dataset.site, id: el.dataset.id }; const R = el.dataset.rng ? rangedDef(el.dataset.r, opt) : reportDef(el.dataset.r, opt); closeSheet(); if (el.dataset.f === 'x') exportXlsx(R); else exportPdf(R); },
     lang: (el) => { overlay.prefs.lang = el.dataset.v; saveOverlay(); window.I18N.setLang(el.dataset.v); render({ keepScroll: true }); },
     'toggle-offline': (el) => { overlay.prefs.offline = el.checked; saveOverlay(); toast(el.checked ? 'Working offline: new entries are kept on this device' : 'Back online'); render({ keepScroll: true }); scheduleSync(); },
     'sync-now': () => doSync(),
@@ -1591,8 +1657,6 @@
     'reset-yes': () => { const prefs = overlay.prefs; overlay = freshOverlay(); overlay.prefs = prefs; saveOverlay(); DOCS.clear(); buildDb(); closeSheet(); toast('Demo data restored'); render(); },
     radio: (el) => { const f = el.closest('form'); const g = el.closest('[data-radio]'); g.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === el)); FORM_RADIO[f.dataset.form] && FORM_RADIO[f.dataset.form](f, el.dataset.v); },
     'auto-split': (el) => { const f = el.closest('form'); const b = +f.budget.value || 0; for (const ct of SEED.categories) f['b_' + ct.id].value = Math.round(b * ct.share); FORM_UPDATE.site(f); },
-    'att-mark': (el) => { const w = el.dataset.w; fstate.marks[w] = el.dataset.v; el.parentElement.querySelectorAll('button').forEach((b) => { const on = b === el; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); attSummary(); },
-    'att-all': () => { for (const w of Object.keys(fstate.marks)) fstate.marks[w] = 'present'; document.querySelectorAll('.tri button').forEach((b) => { const on = b.dataset.v === 'present'; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); attSummary(); },
   };
 
   document.addEventListener('click', (e) => {
@@ -1612,6 +1676,11 @@
     if (el.dataset.attach !== undefined) return handleAttach(el);
     if (el.dataset.wphoto !== undefined) return handleWorkerPhoto(el);
     if (el.dataset.actChange === 'wages-reload') { const f = el.closest('form'); if (el.value) replaceTo(`#/wages?site=${f.pid.value}&date=${el.value}`); return; }
+    if (el.dataset.rdate) { // typing a From / To date switches Reports to a custom range
+      const cur = repRange() || {}; let from = el.dataset.rdate === 'from' ? el.value : cur.from || ''; let to = el.dataset.rdate === 'to' ? el.value : cur.to || '';
+      if (from && to && from > to) [from, to] = [to, from];
+      ui.rp = 'custom'; ui.rFrom = from; ui.rTo = to; render({ keepScroll: true }); return;
+    }
     if (el.dataset.memdate) { if (el.value) { ui.memPid = el.dataset.memdate; ui.memDate = el.value; render({ keepScroll: true }); } return; }
     if (el.dataset.docpick !== undefined) return handleDocPick(el);
     if (el.dataset.bind && el.type !== 'search') { ui[el.dataset.bind] = el.value; if (el.dataset.bind === 'fundsSite') ui.fundsPay = null; render({ keepScroll: true }); return; }
@@ -1637,8 +1706,20 @@
     const f = e.target; if (!f.dataset.form) return; e.preventDefault();
     const fn = FORM_SUBMIT[f.dataset.form]; if (fn) fn(f);
   });
+  for (const ev of ['input', 'change']) document.addEventListener(ev, (e) => { if (e.target.closest && e.target.closest('form[data-sheet="pool"]')) poolSummary(); });
   document.addEventListener('submit', (e) => { const f = e.target; if (!f.dataset.sheet) return; e.preventDefault(); SHEET_SUBMIT[f.dataset.sheet](f); });
   const SHEET_SUBMIT = {
+    pool(f) {
+      const pid = f.pid.value; const ids = [...f.querySelectorAll('[name="pw"]:checked')].map((x) => x.value);
+      if (!ids.length) return formError(f, 'Select at least one worker to add to this site.');
+      const yday = addDays(TODAY, -1);
+      for (const wid of ids) {
+        for (const a of db.assignments.filter((x) => x.wid === wid && x.pid !== pid && x.from <= TODAY && (!x.to || x.to >= TODAY))) editRec('assignments', a.id, { to: a.from > yday ? a.from : yday });
+        addRec('assignments', { id: newId('AS'), wid, pid, from: TODAY, to: null });
+      }
+      commit(`Workers added – ${proj(pid).name} (${ids.length})`); closeSheet(); render({ keepScroll: true });
+      toast(ids.length === 1 ? `${worker(ids[0]).name} added to ${proj(pid).name}` : `${ids.length} workers added to ${proj(pid).name}`);
+    },
     client(f) {
       const err = required(f, ['cname', 'cphone']); if (err) return formError(f, err);
       const phone = normPhone(f.cphone.value); if (!phone) return formError(f, PHONE_ERR);
@@ -1687,7 +1768,7 @@
       }
       if (list) {
         list.insertAdjacentHTML('beforeend', catField(ct, null)); const inp2 = sf['b_' + ct.id];
-        const more = sf.querySelector('.more-fs'); if (more) more.open = true;
+        const more = sf.querySelector('.bud-fs'); if (more) more.open = true;
         inp2.closest('.field').classList.add('flash'); inp2.focus(); FORM_UPDATE.site(sf);
       } else render({ keepScroll: true });
       toast(`“${name}” added to budget categories`);
@@ -1851,7 +1932,7 @@
     if (keepScroll && key === lastRoute) sc2.scrollTop = prevTop;
     lastRoute = key;
     if (r.name === 'new' || r.name === 'edit') { const f = app.querySelector('form[data-form]'); if (f && !restoreDraft(f, key) && FORM_UPDATE[f.dataset.form]) FORM_UPDATE[f.dataset.form](f); }
-    if (r.name === 'attendance' || r.name === 'wages') attSummary();
+    if (r.name === 'attendance' || r.name === 'wages') wagesSummary();
     document.querySelectorAll('.side [data-go]').forEach((a) => a.classList.toggle('on', a.dataset.go === '#/' + r.parts.join('/')));
   }
   window.addEventListener('hashchange', () => {

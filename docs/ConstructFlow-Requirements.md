@@ -6,7 +6,7 @@ Construction Site Management and Financial Tracking (Progressive Web App)
 |---|---|
 | Product | ConstructFlow – construction site management and financial tracking |
 | Document | Software requirements and functional specification |
-| Version | 1.5 – covers the working prototype including Changes 1–20 |
+| Version | 2.3 – covers the working prototype including Changes 1–28 |
 | Date | 11 December 2026 |
 | Live prototype | https://construction-site-management-two.vercel.app |
 | Source code | https://github.com/iamsatheeshsn/construction-site-management |
@@ -81,7 +81,7 @@ Requirement IDs are used for tracking during development and testing.
 ### 3.1 Access and app shell
 
 - **FR-1.1** The app opens with a splash screen, then a 4-digit PIN lock screen. A fingerprint/face button is shown for devices that support it.
-- **FR-1.2** Bottom navigation with Home, Sites, + (quick add), Reports and More.
+- **FR-1.2** Bottom navigation with Home, Sites, + (quick add), Reports and **Wages**. Wages asks which site (as in FR-2.2) and opens its Daily Wages screen. The **More** tab and the **menu (☰) button** on Home are hidden for now (kept in the app, not shown), so the More screen with Materials, Workers, Suppliers, Contributors, Fund utilization, Financial overview, Activity and Settings is not reachable from the menus.
 - **FR-1.3** The + button opens a quick-add menu in this order: Add Site, Receive Funds, Add Expense, Add Material, Pay Supplier, Pay Worker, Wages. Reports are opened from the Reports tab in the bottom bar. There is no separate Mark Attendance menu: attendance and daily wages are done from each site's **Wages** screen (FR-10.9).
 - **FR-1.4** A notification bell shows alerts (see 3.16), with a count of unread alerts.
 - **FR-1.5** The More menu lists Materials, Financial overview, Fund utilization, Workers, Suppliers, People (contributors), Activity log, Notifications and Settings.
@@ -94,19 +94,19 @@ Requirement IDs are used for tracking during development and testing.
 
 - **FR-2.1** Projects are shown at the top in a three-column grid of compact cards. Each card has a real photo of the site, the site name, location and status (Active or Completed). Active sites come first.
 - **FR-2.5** Up to nine projects are shown. With more than nine, the ninth card becomes "+N more projects", which opens the Sites list.
-- **FR-2.2** A single row of five Quick Actions sits below the projects: Add Site, Receive Funds, Add Expense, Add Material, **Wages**. Wages (here and in the + menu) first asks which site, listing each active site with its number of workers and whether today's attendance is marked, then opens that site's Wages screen. With only one active site it opens that site directly.
+- **FR-2.2** A single row of five Quick Actions sits below the projects: Add Site, Receive Funds, Add Expense, Add Material, **Wages**. Wages (here and in the + menu) first asks which site, listing each active site with its number of workers and whether today's wages are entered, then opens that site's Wages screen. With only one active site it opens that site directly.
 - **FR-2.3** Tapping a project card opens that site.
 - **FR-2.4** No summary boxes for total budget or total spend on the Home screen (removed in Change 1).
 
 ### 3.3 Sites (projects)
 
 - **FR-3.1** The Sites screen lists sites under Active, Completed and All tabs, each with photo, location, budget used (%), budget, amount spent, and funds available (profit for completed sites).
-- **FR-3.2 Add Site form – project details:** site / project name, site location, project description / other details, start date, expected end date, total project budget.
+- **FR-3.2 Add Site form – project details:** site / project name, site location, **area (sq ft, required, above 0)** right after the location, project description / other details, start date, expected end date, total project budget.
 - **FR-3.3 Client details:** a Client dropdown listing existing clients. A + button next to it opens a popup to add a new client (name, phone, address, notes). The new client is selected immediately and their phone and address are filled in. A person already recorded as a partner can also be chosen as a client.
 - **FR-3.4** Client phone number, client address and additional client details are shown and editable on the form.
-- **FR-3.5 Budget by category:** the total budget is split into Materials, Labour, Equipment & Transportation and Miscellaneous. A + button adds a custom category (for example "Interior"). Duplicate category names are refused.
+- **FR-3.5 Budget by category (optional, collapsed under the budget; open when editing):** the total budget is split into Materials, Labour, Equipment & Transportation and Miscellaneous. A + button adds a custom category (for example "Interior"). Duplicate category names are refused.
 - **FR-3.6** If some category amounts are left blank, the remaining budget is shared between them in proportion to their standard shares.
-- **FR-3.7 More details (optional, collapsed):** building type, built-up area (sqft), contract value (₹).
+- **FR-3.7** There is no "More details" section. Building type and contract value are not captured, and contract value and "still receivable from client" are not shown on the Overview, P&L or reports. The site's area is shown next to its location (for example "Kottiyam, Kollam · 1,650 sq ft") and on the Overview.
 - **FR-3.8 Edit Site** additionally shows the status: Active or Completed. Marking a site Completed records the completion date and makes its final profit and loss available.
 - **FR-3.9 Validation:** name, location, start date and budget are required; site names must be unique; phone numbers must be valid 10-digit Indian mobile numbers.
 - **FR-3.10** A site menu offers Edit site, Export site report and Export P&L.
@@ -114,7 +114,7 @@ Requirement IDs are used for tracking during development and testing.
 
 ### 3.4 Site screen
 
-- **FR-4.1** Each site has a header photo, name, location, building type, start date, expected (or actual) end date, budget and amount spent, followed by the site's own Quick Actions: **Add Expense, Add Income, Add Material and Wages**. Each opens with that site already chosen.
+- **FR-4.1** Each site has a header photo, name, location and area (sq ft), start date, expected (or actual) end date, budget and amount spent, followed by the site's own Quick Actions, five small buttons in one row: **Add Expense, Add Income, Add Material, Add Workers and Wages**. Each opens with that site already chosen.
 - **FR-4.2** Tabs: Overview, Documents, Materials, Expenses, Funds, Members, Budget, P&L.
 - **FR-4.3 Overview:** budget used, cost to date, funds available, amounts due to suppliers and workers, project description and client contact details.
 - **FR-4.4** The Documents tab shows the number of documents as a badge.
@@ -148,22 +148,22 @@ Requirement IDs are used for tracking during development and testing.
 
 - **FR-7.1 Add Expense form:** site, expense category, description, date, amount, payment mode, and an optional bill photo.
 - **FR-7.2** Categories: Materials, Labour, Equipment & Transportation, Miscellaneous, plus any custom categories. A + button beside the category opens "Add new category"; the new category is selected straight away and is also added to every site's budget categories. Duplicate names are refused.
-- **FR-7.3 Equipment & Transportation** shows extra fields in this order: equipment / vehicle (for example Tipper lorry, JCB backhoe loader, Concrete mixer & vibrator, Scaffolding), date, amount, **Paid To / Person Name** (required), driver / provider details (vehicle number, phone), and additional details.
-- **FR-7.4** Choosing a vehicle fills in the last driver or provider used for it.
+- **FR-7.3 Equipment & Transportation** shows extra fields in this order: equipment / vehicle (required; for example Tipper lorry, JCB backhoe loader, Concrete mixer & vibrator, Scaffolding), date, amount, **Paid To / Person Name** (required), driver / provider details (vehicle number, phone), and additional details.
+- **FR-7.4** Equipment / vehicle and Paid To / Person Name are plain text boxes with no suggestion dropdown. If the equipment typed matches an earlier hire, the last driver or provider used for it is filled in (and can be changed).
 - **FR-7.5** Expenses do **not** ask whose fund was used. Every expense is paid from the common project fund. The form shows the funds available and the balance after the expense, and warns when the expense is more than what is available.
 - **FR-7.6** The expense list can be filtered by category and period, and shows "Project fund" as the source of each expense.
 
 ### 3.8 Receive Funds (income and loans)
 
-- **FR-8.1 Receive Funds form:** site, type, the person the money came from, date, amount, payment mode, reference / UTR, and either a note (client income) or event and contract (loans).
+- **FR-8.1 Receive Funds form:** site, type, the person the money came from, date, amount, payment mode, reference / UTR, and **Notes** (a multi-line text area, used for both client income and loans).
 - **FR-8.2 Type** is one of:
   - **Client Income** (default) – money received from the client. Counted as project income. Only clients are listed, with the site's client selected automatically.
   - **Loan / own money** – the owner's personal money or a loan from a partner or another person. Kept separate from client income. Only non-clients (owner, partners, others) are listed under "Lent by", with the owner selected automatically.
-- **FR-8.3** Loans record an **event** (what the money is for, for example "Additional capital – roof slab") and a **contract** (for example a loan agreement). If the contract is left blank, the site's construction contract is used.
+- **FR-8.3** Loans do not ask for an event or a contract. Anything about the loan (purpose, repayment terms, agreement) goes in Notes.
 - **FR-8.4** A new person can be added from the form.
 - **FR-8.5 Site Funds tab** shows the consolidated **Total Amount** received, split into Client Income and Loans, with the amount spent from the project fund and the balance available. Below it, Client Income and Loans are two separate tabs:
-  - **Client Income** (shown by default) lists each client's name and the total amount received from them, and nothing else: no stage, event or contract details.
-  - **Loans** appears only when tapped. It lists every loan with the lender's name, role and phone, the amount, the event, the contract, the date and the payment mode. No client information is shown here.
+  - **Client Income** (shown by default) lists each client's name and the total amount received from them, and nothing else: no stage notes or other details.
+  - **Loans** appears only when tapped. It lists every loan with the lender's name, role and phone, the amount, the notes, the date and the payment mode. No client information is shown here.
   - The tab opens on Client Income each time; after adding a loan it opens on Loans to show the new entry.
 
 ### 3.9 Whose Fund (supplier and wage payments)
@@ -177,7 +177,7 @@ Requirement IDs are used for tracking during development and testing.
 
 ### 3.10 Workers, members and attendance
 
-- **FR-10.1 Add Worker:** name, trade, daily wage, phone, home town, the site they are assigned to, and an optional photo (camera or gallery, cropped square and compressed to about 10 KB). A photo can also be added or changed from the worker's page. Workers without a photo show a drawn avatar.
+- **FR-10.1 Add Worker:** name, trade, daily wage, phone, home town, the site they are assigned to, and an optional photo (camera or gallery, cropped square and compressed to about 10 KB). A photo can also be added or changed from the worker's page. Workers without a photo show a drawn avatar. Opened from a site's Add Workers screen (New worker), the form shows that site as fixed (no site dropdown), and the new worker is added to that site and appears on its Wages screen.
 - **FR-10.2** The Workers screen lists workers by site with days worked, wages earned and dues. Each worker has a ledger: days, earned, salary paid, advances, recovered, advance balance and due.
 - **FR-10.3 Members tab inside each site** lists the workers assigned to that site on the chosen day, in a simple list. Each row has:
   - **left:** profile photo and name (with trade);
@@ -187,15 +187,21 @@ Requirement IDs are used for tracking during development and testing.
 - **FR-10.5** The Members tab opens on today. The date can be changed with previous/next arrows or a calendar.
 - **FR-10.6** A summary shows the number present, absent and not marked, and the day's total wages. A "Mark all present" button marks everyone not yet marked.
 - **FR-10.7** Completed sites show attendance read-only.
+- **FR-10.2a Site → Add Workers (from the pool).** A site's **Add Workers** quick action opens a **pop-up** over the site page (no new screen) listing every worker who is not on that site today, so existing workers can be added without retyping them:
+  - the heading "Add Workers – <site name>", how many workers are already on the site, and a close (×) button;
+  - a **New worker** button at the top for someone not in the list (opens Add Worker with the site fixed);
+  - a search box (name or trade);
+  - one row per worker with photo, name, trade, daily wage and where they are now: **Free** (green) or **Now at <site>** (orange). Free workers are listed first. Tapping a row ticks it;
+  - at the bottom of the pop-up (always visible while the list scrolls): how many are selected, how many will move from another site, and **Cancel** / **Add to site** buttons.
+  - Saving closes the pop-up, shows "N workers added to <site>" and adds the ticked workers to the site from today, so they appear on its Wages screen. A worker who was on another site moves: that site's assignment ends yesterday, and their earlier days and wages there are kept. Saving with nobody ticked shows "Select at least one worker to add to this site." Completed sites cannot take new workers (the pop-up says so).
 - **FR-10.8** There is no separate Mark Attendance form or menu. All attendance and daily wage entry is done on the site's Wages screen. On the Workers screen, choosing a site shows a "Wages – <site>" button that opens it, and old attendance links open it too.
-- **FR-10.9 Site Wages (daily attendance and pay).** Open a site → **Wages**. The screen shows:
-  - the heading "Daily Wages – Site: <site name>", the attendance date (today by default; any day from the site's start to today, or to its completion date) and the number of workers;
-  - one card per worker assigned to that site on that date (and only those), with the worker's photo, name, "Daily wage worker", trade and daily wage;
-  - three buttons on each card: **Present**, **Half Day** and **Absent**. No worker profile needs to be opened;
-  - the **payment** for the day on the right of each card, worked out from the choice: Present = daily wage, Half Day = half the daily wage, Absent = ₹0. Unmarked workers show "—";
-  - a total bar that stays above the Save button, with the number present, half day, absent and not marked, and the **total wages for the day**;
-  - "Mark all present", and **Save attendance**.
-- **FR-10.10** Attendance is saved by site and date. Opening the same site and date again shows what was saved, and changes overwrite it. Workers left unmarked are not saved. Saved wages feed the Members tab, worker ledgers, wages due and reports.
+- **FR-10.9 Site Wages (daily wages).** Open a site → **Wages**. There is no attendance marking on this screen. It shows:
+  - the heading "Daily Wages – Site: <site name>", the date (today by default; any day from the site's start to today, or to its completion date) and the number of workers;
+  - one row per worker assigned to that site on that date (and only those), with the worker's photo, name, trade and daily wage;
+  - a **wage box (₹)** on the right of each row where the amount paid for that day is typed. The box shows the daily wage as a hint and the amount already saved for that day, if any. No worker profile needs to be opened;
+  - a total bar that stays above the Save button, showing how many workers have an amount entered and the **total wages for the day**, updated as amounts are typed;
+  - **Save Wages**. There is no "Mark all present" button.
+- **FR-10.10** Wages are saved by site and date, one entry per worker. Opening the same site and date again shows what was saved, and changes overwrite it. Workers left blank are not saved (clearing an amount that was saved before records ₹0). For days-worked counts, an amount equal to or above the daily wage counts as a full day, a smaller amount as a half day and ₹0 as no day. Saved wages feed the Members tab, worker ledgers, wages due and reports.
 
 ### 3.11 Worker payments
 
@@ -220,7 +226,7 @@ Requirement IDs are used for tracking during development and testing.
 - **FR-14.1** The Reports screen has tabs: Site-wise, Expenses, Profit & Loss and More.
 - **FR-14.2 Reports available:**
   - Site financial report – purchases, payments and dues by site;
-  - Expenses – where the money went, by category, by month and year, including "Transport – who was paid";
+  - Expenses – where the money went, by category, by month and for any date range, including "Transport – who was paid";
   - Budget vs actual;
   - Material purchases – site-wise and date-wise register;
   - Supplier outstanding;
@@ -228,13 +234,19 @@ Requirement IDs are used for tracking during development and testing.
   - Fund utilization – contributions and use by person and site;
   - Monthly cost;
   - Profit & Loss (draft for running sites, final for completed sites).
-- **FR-14.3** Every report can be exported to **Excel** (one sheet per section) and to **PDF** through the print dialog.
-- **FR-14.4** Reports can be filtered by site and by period (this month, this year, all time).
+- **FR-14.3** Every report can be downloaded as **PDF** through the print dialog. The Excel download is hidden for now (kept in the app, not shown).
+- **FR-14.4** Reports can be filtered by site and by **date range**. A Date range card sits under the report tabs on every tab (Site-wise, Expenses, Profit & Loss and More):
+  - quick choices **All dates** (default), **This Month**, **Last Month** and **This Year**, which fill in the dates;
+  - **From** and **To** date boxes for any other range. Typing a date switches to that custom range; if From is after To the two are swapped. Either box can be left empty (from a date onward, or up to a date);
+  - the chosen range is shown as text (for example "01 Nov 2026 – 30 Nov 2026") with the note that only entries dated in the range are counted, including dues and balances;
+  - every figure, chart and table on the tabs covers only material receipts, wages, payments, advance recoveries and funds received dated in the range. The monthly charts show the months in the range (up to 12). With a range set, the Site-wise tab shows "Cost in this range" and the Profit & Loss heading shows the range;
+  - PDF downloads started from Reports (including the reports under More) use the same range. Their title ends with the range and their summary starts with a Period row. Downloads from a site's own page are not filtered.
+  - The Expenses tab's old This Month / This Year buttons are replaced by this range.
 
 ### 3.15 Final profit and loss
 
 - **FR-15.1** Available for each site; marked final once the site is completed.
-- **FR-15.2** Shows contract value, estimated budget, income received, loans from partners (to be repaid, not income), cash paid out, outstanding supplier and worker dues, final project cost, and profit or loss.
+- **FR-15.2** Shows estimated budget, income received, loans from partners (to be repaid, not income), cash paid out, outstanding supplier and worker dues, final project cost, and profit or loss.
 - **FR-15.3** Shows each person's contribution and how much of it was used.
 
 ### 3.16 Notifications
@@ -242,7 +254,7 @@ Requirement IDs are used for tracking during development and testing.
 The app raises these alerts automatically:
 
 - a site has used 90% or more of its budget, or its cost to date is above the budget;
-- attendance is not marked today for a site with workers assigned (tapping it opens that site's Wages screen);
+- wages are not entered today for a site with workers assigned (tapping it opens that site's Wages screen);
 - funds available for a site are below ₹1,50,000;
 - large amounts are due to a supplier;
 - wages due this week;
@@ -281,7 +293,7 @@ Tapping an alert opens the related screen.
 
 | Entity | Main fields |
 |---|---|
-| Site / project | Name, location, description, type, area, start, expected end, actual end, status (active or completed), budget, category budgets, contract value, client, photo |
+| Site / project | Name, location, area (sq ft), description, start, expected end, actual end, status (active or completed), budget, category budgets, client, photo |
 | Person | Name, role (Owner, Partner, Client, Other), phone, place, address, notes |
 | Document | Site, type, name, file (JPEG or PDF), size, thumbnail, pages, date added |
 | Budget category | Name (English and Malayalam), colour, standard share; custom categories allowed |
@@ -317,7 +329,7 @@ Tapping an alert opens the related screen.
 | Site – Overview, Documents, Materials, Expenses, Funds, Members, Budget, P&L | Everything about one site |
 | Add / Edit Site | Project, client, budget and documents |
 | Add Material, Add Expense, Receive Funds, Pay Supplier, Pay Worker | Quick-entry forms |
-| Daily Wages (from a site) | Attendance and pay for every worker on the site for one day |
+| Daily Wages (from a site) | Wages paid to every worker on the site for one day |
 | Add Supplier, Add Worker, Add Person, Add Client (popup), Add Category (popup) | Master records |
 | Materials | All material receipts |
 | Financial overview | Income and expenses across all sites by period |
@@ -326,7 +338,7 @@ Tapping an alert opens the related screen.
 | Suppliers and supplier ledger | Purchases, payments and dues |
 | People and person page | Contributions and use by site |
 | Payment detail | Full record of one payment |
-| Reports | All reports with Excel and PDF export |
+| Reports | All reports with PDF download |
 | Notifications, Activity log, Settings | Alerts, change history and preferences |
 
 ## 8. Sample data in the prototype
@@ -359,12 +371,20 @@ It also includes the owner (Shijesh, the signed-in user), three partners, four c
 | 12 | Members / Attendance section in each site with photo, Present / Absent and payment amount |
 | 13 | Project progress removed: not captured and not shown; budget monitoring uses cost to date |
 | 14 | Home project cards reduced to about half size, three per row, up to nine shown with "+N more" |
-| 15 | Client Income and Loans kept separate: clients only for income; loans show event, contract and lender only when tapped |
+| 15 | Client Income and Loans kept separate: clients only for income; loan details and lender shown only when tapped |
 | 16 | Dropdowns use smaller text and open the app's own list (with search for long lists) instead of the phone's large list |
 | 17 | + buttons to add a new expense category and a new material from their forms |
 | 18 | Site quick actions (Add Expense, Add Income, Add Material, Wages); site Wages screen with Present / Half Day / Absent and pay per worker; worker photos |
 | 19 | Mark Attendance menu and form removed; attendance and wages are done only from the site's Wages screen |
 | 20 | Signed-in owner renamed to Shijesh; Wages replaces View Reports in Home Quick Actions and the + menu |
+| 21 | Add Site: area (sq ft) after site location; More details removed (no building type or contract value); budget by category kept as its own optional section |
+| 22 | Area (sq ft) required on Add Site; Receive Funds: Event and Contract removed, Notes text area added |
+| 23 | Add Expense: suggestion dropdowns removed from Equipment / vehicle and Paid to / person name (plain text boxes) |
+| 24 | Daily Wages: attendance buttons and "Mark all present" removed; a wage box per worker; button renamed Save Wages |
+| 25 | Site page: "Add Workers" quick action before Wages (adds a worker to that site); smaller quick-action buttons |
+| 26 | Site Add Workers opens a pop-up to pick existing workers from the pool (search, tick, Add to site; moves them from another site); New worker kept for someone not in the list |
+| 27 | Reports: date range filter (All dates, This Month, Last Month, This Year, or From / To) on every tab and in the downloads |
+| 28 | Excel download hidden (PDF only); More tab replaced by Wages in the bottom bar; Home menu (☰) button hidden |
 
 ## 10. For the development phase
 

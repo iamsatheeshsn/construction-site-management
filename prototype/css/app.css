@@ -614,12 +614,12 @@ body { background:
 .field textarea:focus { border-color: var(--blue); outline: none; box-shadow: 0 0 0 3px rgba(47, 107, 255, .18); }
 .hint.good { color: #23801A; display: flex; align-items: center; gap: 4px; }
 .hint a { color: var(--blue); font-weight: 600; }
-.more-fs { display: block; }
-.more-fs > summary { font-weight: 700; font-size: 14px; color: var(--navy-800); cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; }
-.more-fs > summary::after { content: '+'; font-size: 20px; color: var(--muted); }
-.more-fs[open] > summary { margin-bottom: 10px; } .more-fs[open] > summary::after { content: '−'; }
-.more-fs > summary::-webkit-details-marker { display: none; }
-.more-fs[open] { display: flex; flex-direction: column; gap: 10px; }
+.bud-fs { display: block; }
+.bud-fs > summary { font-weight: 700; font-size: 14px; color: var(--navy-800); cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; }
+.bud-fs > summary::after { content: '+'; font-size: 20px; color: var(--muted); }
+.bud-fs[open] > summary { margin-bottom: 10px; } .bud-fs[open] > summary::after { content: '−'; }
+.bud-fs > summary::-webkit-details-marker { display: none; }
+.bud-fs[open] { display: flex; flex-direction: column; gap: 10px; }
 .sub-fs { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
 .up-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .up-btn { position: relative; display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 16px; border: 1.5px dashed #9FB0D6; background: linear-gradient(160deg, #F5F8FF, #EAF0FF); color: var(--navy-800); cursor: pointer; min-height: 64px; }
@@ -830,3 +830,46 @@ select:not(:disabled) { pointer-events: none; }
 .wg-tl { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .wg-tl span { font-size: 11px; color: #C9D5F3; } .wg-tl b { font-size: 13px; }
 .wg-sum { font-size: 20px; color: #8BE33B; flex: none; }
 .wg-total { position: sticky; bottom: 74px; z-index: 2; padding: 10px 14px; margin-top: 2px; box-shadow: 0 8px 22px rgba(10, 26, 68, .28); }
+/* Daily Wages: one row per worker with a wage box */
+.wg-row { flex-direction: row; align-items: center; gap: 10px; }
+.wg-row[data-st="paid"] { border-left-color: #4CC21F; } .wg-row[data-st="zero"] { border-left-color: #F59E0B; } .wg-row[data-st="none"] { border-left-color: #D5DCEA; }
+.wg-amt { flex: none; width: 112px; display: flex; align-items: center; gap: 4px; height: 46px; padding: 0 10px; border-radius: 14px; border: 1.5px solid #D5DCEA; background: #fff; cursor: text; }
+.wg-amt span { font-weight: 700; color: var(--muted); }
+.wg-amt input { flex: 1; min-width: 0; width: 100%; border: 0; outline: none; background: none; font: inherit; font-size: 16px; font-weight: 700; color: var(--text); text-align: right; }
+.wg-amt input::placeholder { color: #B4BDD0; font-weight: 600; }
+.wg-amt:focus-within { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(47, 107, 255, .18); }
+.wg-row[data-st="paid"] .wg-amt input { color: #23801A; }
+/* site quick actions: five smaller buttons */
+.qa.qa-site { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+.qa.qa-site button { font-size: 10.5px; gap: 5px; padding: 2px 0; line-height: 1.2; }
+.qa.qa-site .qa-ic { width: 44px; height: 44px; border-radius: 14px; }
+.qa.qa-site .qa-ic svg { width: 21px; height: 21px; }
+.fixed-site { display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 14px; border-radius: 14px; background: #EEF2FA; color: var(--navy-800, #0F2860); }
+/* Site → Add Workers: pick from the pool */
+.pool-new { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; margin: 0 0 12px; border-radius: 18px; border: 1.5px dashed #9DB5F5; background: #F3F6FF; color: var(--text); text-align: left; cursor: pointer; }
+.pool-new > svg:first-child { flex: none; width: 34px; height: 34px; padding: 8px; border-radius: 12px; background: var(--blue); color: #fff; }
+.pool-new span { flex: 1; display: flex; flex-direction: column; } .pool-new small { color: var(--muted); font-size: 12px; }
+.pool-search { margin-bottom: 10px; }
+.pool-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; border: 1.5px solid transparent; }
+.pool-row.on { border-color: #4CC21F; background: #F4FCEF; }
+.pool-row input[type="checkbox"] { flex: none; width: 24px; height: 24px; accent-color: #2E9E14; margin: 0; }
+.pool-at { color: #B45309 !important; font-weight: 600; } .pool-free { color: #23801A !important; font-weight: 600; }
+.pool-row[hidden] { display: none; }
+/* Add Workers pop-up: the list scrolls, the total and buttons stay at the bottom */
+.sheet-pool { padding-bottom: 0; }
+.sheet-pool .form { gap: 0; }
+.sheet-pool .pool-sub { margin: 0 0 10px; }
+.sheet-pool .pool-row { box-shadow: none; border: 1.5px solid #E3E8F2; }
+.sheet-pool .pool-row.on { border-color: #4CC21F; }
+.pool-foot { position: sticky; bottom: 0; margin: 4px -16px 0; padding: 10px 16px 16px; background: var(--bg); box-shadow: 0 -8px 16px rgba(16, 32, 80, .06); }
+.pool-sum { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.pool-sum small { color: #B45309; font-weight: 600; font-size: 12px; }
+.pool-foot .form-err:empty { display: none; }
+/* Reports: date range */
+.rng-card { display: flex; flex-direction: column; gap: 10px; }
+.rng-h { display: flex; align-items: center; gap: 8px; color: var(--text); } .rng-h b { font-size: 14px; } .rng-h .small { margin-left: auto; text-align: right; }
+.rng-card .chip { height: 34px; padding: 0 12px; font-size: 12.5px; }
+.rng-dates { gap: 10px; } .rng-dates .field { margin: 0; } .rng-dates input[type="date"] { height: 44px !important; font-size: 14px; }
+.rng-note { margin: 0; }
+.rng-card .chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; overflow: visible; }
+.rng-card .chip { padding: 0 4px; font-size: 12px; white-space: nowrap; }
