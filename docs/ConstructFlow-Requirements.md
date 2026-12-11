@@ -1,0 +1,357 @@
+# ConstructFlow – Requirements and Functional Specification
+
+Construction Site Management and Financial Tracking (Progressive Web App)
+
+| Item | Detail |
+|---|---|
+| Product | ConstructFlow – construction site management and financial tracking |
+| Document | Software requirements and functional specification |
+| Version | 1.0 – covers the working prototype including Changes 1–12 |
+| Date | 11 December 2026 |
+| Live prototype | https://construction-site-management-two.vercel.app |
+| Source code | https://github.com/iamsatheeshsn/construction-site-management |
+| Status | Prototype approved for review. Full development to follow. |
+
+## 1. Introduction
+
+### 1.1 Purpose
+
+This document records what ConstructFlow must do. It describes every module, screen, form, rule and calculation shown in the working prototype, so that the development team can build the production application from it and the owner can check that nothing is missing.
+
+### 1.2 Scope
+
+ConstructFlow is one application for a construction business owner who runs several building sites at the same time. It covers:
+
+- sites (projects), their clients, budgets and documents;
+- materials received from suppliers, and money owed to and paid to suppliers;
+- workers, daily attendance, wages, advances and wage payments;
+- money received for each site, both income and loans or the owner's own money;
+- expenses, including equipment and transport hire;
+- budget monitoring, site reports, and the final profit and loss statement of each project.
+
+### 1.3 Users
+
+| User | Description |
+|---|---|
+| Owner | The only user. Uses the app on a phone at the site and on a laptop in the office. Enters all records and reads all reports. |
+| Partners, clients, workers, suppliers | Recorded in the app as people. They do not log in. |
+
+### 1.4 Definitions
+
+| Term | Meaning |
+|---|---|
+| Site / Project | One construction job, for example "Green Valley Homes, Kottiyam". Every record belongs to a site. |
+| Income | Money received from a client or any other person for the site. Counted as project income in profit and loss. |
+| Loan / own money | Money the owner puts in from personal funds, or a loan from a partner or another person. Recorded separately from income and not counted as profit. |
+| Total Amount | Everything received for a site: income plus loans / own money. |
+| Common project fund | The single pool of money for a site. All expenses are paid from it. |
+| Whose Fund | For supplier and wage payments: the person whose money paid for it. |
+| Paid by | The person who physically handed over the money. Can differ from Whose Fund. |
+| Accrued cost | Material received + wages earned + expenses, whether paid yet or not. |
+| Outstanding / due | Accrued cost not yet paid, per supplier and per worker. |
+| Advance | Money given to a worker before wages are earned. |
+| Recovery | Part of an advance deducted from a later wage payment. |
+
+## 2. Overall description
+
+### 2.1 Product type
+
+- A Progressive Web App (PWA): opens in any modern browser, can be installed on the phone's home screen, and works without a network connection.
+- Phone-first layout (designed at 375 px wide), also usable on a laptop.
+- Bottom navigation: Home, Sites, a central + button, Reports and More.
+
+### 2.2 Key principles
+
+- **Fast entry at the site.** The most common entries (attendance, material receipt, expense) take a few taps. Last-used values are filled in automatically where sensible.
+- **Works offline.** Sites often have poor signal. Every entry is saved on the phone first and synced when the network returns.
+- **One source of truth for figures.** Every screen and every report uses the same calculations, so totals always agree.
+- **Indian conventions.** Amounts in rupees with Indian grouping (₹1,00,000; ₹2.5 L), dates as DD MMM YYYY, 10-digit Indian mobile numbers.
+- **Two languages.** English and Malayalam, switchable at any time.
+
+### 2.3 Assumptions and constraints
+
+- One owner account. No staff logins in this version.
+- All money is in Indian rupees.
+- The prototype keeps data in the browser and simulates sync. The production version needs a server database (see section 10).
+
+## 3. Functional requirements
+
+Requirement IDs are used for tracking during development and testing.
+
+### 3.1 Access and app shell
+
+- **FR-1.1** The app opens with a splash screen, then a 4-digit PIN lock screen. A fingerprint/face button is shown for devices that support it.
+- **FR-1.2** Bottom navigation with Home, Sites, + (quick add), Reports and More.
+- **FR-1.3** The + button opens a quick-add menu in this order: Add Site, Receive Funds, Add Expense, Add Material, Mark Attendance, Pay Supplier, Pay Worker, View Reports.
+- **FR-1.4** A notification bell shows alerts (see 3.16), with a count of unread alerts.
+- **FR-1.5** The More menu lists Materials, Financial overview, Fund utilization, Workers, Attendance, Suppliers, People (contributors), Activity log, Notifications and Settings.
+- **FR-1.6** Every saved entry shows a "Waiting to upload" tag until it is synced, then "Uploaded".
+- **FR-1.7** The Activity log lists every change made in the app, newest first, with a "show more" button.
+
+### 3.2 Home dashboard
+
+- **FR-2.1** All projects are shown at the top in a two-column grid of large cards. Each card has a real photo of the site, the site name, location, status and progress.
+- **FR-2.2** A single row of five Quick Actions sits below the projects: Add Site, Receive Funds, Add Expense, Add Material, View Reports.
+- **FR-2.3** Tapping a project card opens that site.
+- **FR-2.4** No summary boxes for total budget or total spend on the Home screen (removed in Change 1).
+
+### 3.3 Sites (projects)
+
+- **FR-3.1** The Sites screen lists all sites with Active and Completed tabs, each with photo, location, budget used and progress.
+- **FR-3.2 Add Site form – project details:** site / project name, site location, project description / other details, start date, expected end date, total project budget.
+- **FR-3.3 Client details:** a Client dropdown listing existing clients. A + button next to it opens a popup to add a new client (name, phone, address, notes). The new client is selected immediately and their phone and address are filled in. A person already recorded as a partner can also be chosen as a client.
+- **FR-3.4** Client phone number, client address and additional client details are shown and editable on the form.
+- **FR-3.5 Budget by category:** the total budget is split into Materials, Labour, Equipment & Transportation and Miscellaneous. A + button adds a custom category (for example "Interior"). Duplicate category names are refused.
+- **FR-3.6** If some category amounts are left blank, the remaining budget is shared between them in proportion to their standard shares.
+- **FR-3.7 More details (optional, collapsed):** building type, built-up area (sqft), contract value (₹).
+- **FR-3.8 Edit Site** additionally shows status (Planning, Active, On hold, Completed), progress percentage and a stage note.
+- **FR-3.9 Validation:** name, location, start date and budget are required; site names must be unique; phone numbers must be valid 10-digit Indian mobile numbers.
+- **FR-3.10** A site menu offers Edit site, Export site report and Export P&L.
+
+### 3.4 Site screen
+
+- **FR-4.1** Each site has a header photo, name, location, client and progress, followed by the Quick Actions row for that site.
+- **FR-4.2** Tabs: Overview, Documents, Materials, Expenses, Funds, Members, Budget, P&L.
+- **FR-4.3 Overview:** budget used, cost to date, funds available, amounts due to suppliers and workers, project description and client contact details.
+- **FR-4.4** The Documents tab shows the number of documents as a badge.
+
+### 3.5 Documents
+
+- **FR-5.1** Documents can be added while creating a site or later from the Documents tab.
+- **FR-5.2** Each document has a type: Signed contract, Drawing / plan, Permit / approval, Estimate / quotation, Client ID / KYC, or Other.
+- **FR-5.3** Documents can be captured with the phone camera or picked from the gallery or files. Several pages can be added at once. PDF files are accepted as they are (up to 15 MB).
+- **FR-5.4 Compression on the phone:** photos are reduced before upload so that small print stays readable:
+  - the long edge is limited to 2,000 px and never reduced below 1,600 px;
+  - JPEG quality steps down from 82% until the file is about 450 KB;
+  - a white background is applied and a small thumbnail is made for the list.
+  - Example from testing: a 12-megapixel contract photo went from 2.1 MB to 416 KB (81% smaller) in under one second, with fine print still readable.
+- **FR-5.5** Each document can be viewed full screen (with zoom), downloaded as JPG, downloaded as PDF, shared, printed and deleted (with confirmation).
+- **FR-5.6** All documents of a site can be combined into one PDF (A4, portrait or landscape per page) or printed together.
+
+### 3.6 Materials and suppliers
+
+- **FR-6.1 Add Material form:** site, material, date, quantity, rate, amount, supplier, invoice number, vehicle number, payment mode, and a "Paid now" switch that records the supplier payment at the same time (with Whose Fund).
+- **FR-6.2** Amount is calculated automatically as quantity × rate. The user can overwrite it; a "Use calculated amount" link restores the calculation.
+- **FR-6.3** The supplier dropdown has a + button. It opens Add Supplier; after saving, the app returns to the original form with all entered values kept and the new supplier selected. This works on Add Material and Pay Supplier.
+- **FR-6.4 Add Supplier:** business name, contact person, phone, address (name, phone and address required), GSTIN, and items supplied. Duplicate names are refused.
+- **FR-6.5** The Materials screen lists all receipts by site and material group, with search and "show more".
+- **FR-6.6** Each supplier has a ledger: purchases, payments and outstanding amount, by site.
+- **FR-6.7 Pay Supplier form:** supplier, site, date, amount, payment mode, reference / cheque number, and Whose Fund (see 3.9).
+- **FR-6.8** The material list (cement, M-sand, P-sand, metal 20 mm and 40 mm, TMT steel, bricks, solid blocks, tiles, wood) carries units and a Malayalam name.
+
+### 3.7 Expenses
+
+- **FR-7.1 Add Expense form:** site, expense category, description, date, amount, payment mode, and an optional bill photo.
+- **FR-7.2** Categories: Materials, Labour, Equipment & Transportation, Miscellaneous, plus any custom categories.
+- **FR-7.3 Equipment & Transportation** shows extra fields in this order: equipment / vehicle (for example Tipper lorry, JCB backhoe loader, Concrete mixer & vibrator, Scaffolding), date, amount, **Paid To / Person Name** (required), driver / provider details (vehicle number, phone), and additional details.
+- **FR-7.4** Choosing a vehicle fills in the last driver or provider used for it.
+- **FR-7.5** Expenses do **not** ask whose fund was used. Every expense is paid from the common project fund. The form shows the funds available and the balance after the expense, and warns when the expense is more than what is available.
+- **FR-7.6** The expense list can be filtered by category and period, and shows "Project fund" as the source of each expense.
+
+### 3.8 Receive Funds (income and loans)
+
+- **FR-8.1 Receive Funds form:** site, type, received from, date, amount, payment mode, reference / UTR, note.
+- **FR-8.2 Type** is one of:
+  - **Income** (default) – money received from a client or any other person. Counted as project income. The site's client is selected automatically.
+  - **Loan / own money** – the owner's personal money or a loan from a partner. Kept separate from income. The owner is selected automatically.
+- **FR-8.3** Each contributor's details are kept with every receipt, so the app can show how much each person provided.
+- **FR-8.4** A new person can be added from the form.
+- **FR-8.5 Site Funds tab** shows:
+  - the consolidated **Total Amount** received, split into Income and Loan / own money;
+  - amount spent from the project fund and the balance available;
+  - "Money provided by each person", with each person's income and loan amounts;
+  - the list of all money received.
+
+### 3.9 Whose Fund (supplier and wage payments)
+
+- **FR-9.1** Supplier payments, wage payments and material "paid now" amounts have a **Whose Fund** field.
+- **FR-9.2** Whose Fund is a dropdown of individual names (for example "Satheesh Kumar · ₹94,900 available"), showing each person's available balance on that site. The person with the most money available is selected by default; any other person can be chosen.
+- **FR-9.3** The old options "One person / Split equally / Custom / Own pocket" are removed.
+- **FR-9.4** If the chosen person has less available than the payment, the shortfall is recorded automatically as a Loan / own money receipt from that person. The form explains this before saving.
+- **FR-9.5** A separate **Paid by** field records who handed over the money.
+- **FR-9.6** The Fund Utilization screen shows, for each site and person, money received, money used and balance, and lets the owner change the Whose Fund of an earlier payment.
+
+### 3.10 Workers, members and attendance
+
+- **FR-10.1 Add Worker:** name, trade, daily wage, phone, home town, and the site they are assigned to.
+- **FR-10.2** The Workers screen lists workers by site with days worked, wages earned and dues. Each worker has a ledger: days, earned, salary paid, advances, recovered, advance balance and due.
+- **FR-10.3 Members tab inside each site** lists the workers assigned to that site on the chosen day, in a simple list. Each row has:
+  - **left:** profile photo and name (with trade);
+  - **middle:** Present / Absent buttons;
+  - **right:** payment amount for the day (wage when present, ₹0 when absent, daily rate when not marked) and any wages due.
+- **FR-10.4** One tap marks a worker present or absent and saves immediately.
+- **FR-10.5** The Members tab opens on today. The date can be changed with previous/next arrows or a calendar.
+- **FR-10.6** A summary shows the number present, absent and not marked, and the day's total wages. A "Mark all present" button marks everyone not yet marked.
+- **FR-10.7** Completed sites show attendance read-only.
+- **FR-10.8** The separate Mark Attendance form (from the + menu) marks a whole site at once and also supports half days.
+
+### 3.11 Worker payments
+
+- **FR-11.1 Pay Worker form:** worker, site, type (Wages or Advance), date, amount, amount to recover from the advance, payment mode, description, and Whose Fund.
+- **FR-11.2** The form shows the worker's earned, paid, advance balance and wages due, and suggests the amount due.
+- **FR-11.3** Weekly wages are settled on Saturday; a reminder is shown when wages are due.
+
+### 3.12 Budget monitoring
+
+- **FR-12.1** The Budget tab compares the budget with the actual cost for each category and in total.
+- **FR-12.2** Categories over budget are highlighted. The projected final cost is the cost to date plus the budget for the work not yet done (budget × remaining progress).
+- **FR-12.3** An alert is raised when a site's projected cost is above its budget.
+
+### 3.13 People (contributors)
+
+- **FR-13.1 Add Person:** name, role (Owner, Partner – lends money, Client, Other), phone, place.
+- **FR-13.2** Each person has a page showing, for each site, money received from them, money of theirs used, and balance.
+
+### 3.14 Reports and exports
+
+- **FR-14.1** The Reports screen has tabs: Site-wise, Expenses, Profit & Loss and More.
+- **FR-14.2 Reports available:**
+  - Site financial report – purchases, payments and dues by site;
+  - Expenses – where the money went, by category, by month and year, including "Transport – who was paid";
+  - Budget vs actual;
+  - Material purchases – site-wise and date-wise register;
+  - Supplier outstanding;
+  - Worker payments – days, wages, advances and dues;
+  - Fund utilization – contributions and use by person and site;
+  - Monthly cost;
+  - Profit & Loss (draft for running sites, final for completed sites).
+- **FR-14.3** Every report can be exported to **Excel** (one sheet per section) and to **PDF** through the print dialog.
+- **FR-14.4** Reports can be filtered by site and by period (this month, this year, all time).
+
+### 3.15 Final profit and loss
+
+- **FR-15.1** Available for each site; marked final once the site is completed.
+- **FR-15.2** Shows contract value, estimated budget, income received, loans from partners (to be repaid, not income), cash paid out, outstanding supplier and worker dues, final project cost, and profit or loss.
+- **FR-15.3** Shows each person's contribution and how much of it was used.
+
+### 3.16 Notifications
+
+The app raises these alerts automatically:
+
+- a site's projected cost is above its budget;
+- attendance is not marked today for a site with workers assigned;
+- funds available for a site are below ₹1,50,000;
+- large amounts are due to a supplier;
+- wages due this week;
+- final P&L is ready for a completed site.
+
+Tapping an alert opens the related screen.
+
+### 3.17 Settings
+
+- **FR-17.1** Language: English or Malayalam (മലയാളം).
+- **FR-17.2** Offline & sync: a "Work offline" switch, sync status, number of entries waiting, list of waiting entries, and a "Sync now" button.
+- **FR-17.3** Install app (add to home screen).
+- **FR-17.4** Reset demo data (prototype only).
+
+## 4. Business rules and calculations
+
+| Figure | Rule |
+|---|---|
+| Material amount | Quantity × rate, unless overwritten by the user |
+| Wage for a day | Present = daily wage; half day = half the daily wage; absent = ₹0 |
+| Total Amount (site) | Income + Loan / own money |
+| Spent from project fund | Sum of all payments out for the site (expenses, supplier payments, wages, advances) |
+| Available (site) | Total Amount − spent from project fund |
+| Person's balance on a site | Money received from the person − their money used in Whose Fund payments |
+| Whose Fund shortfall | Payment − person's available balance; recorded as Loan / own money from that person |
+| Supplier outstanding | Material received from the supplier − payments to the supplier |
+| Worker wages due | Wages earned − wages paid − advance recovered |
+| Worker advance balance | Advances given − advance recovered |
+| Accrued cost | Material received + wages earned + expenses |
+| Final project cost | Cash paid out + outstanding supplier and worker dues |
+| Profit or loss | Income − final project cost (loans are not income) |
+| Budget used | Accrued cost ÷ budget, per category and in total |
+| Blank budget categories | Share the remaining budget in proportion to their standard shares (Materials 52%, Labour 34%, Equipment & Transportation 8%, Miscellaneous 6%) |
+
+## 5. Data entities
+
+| Entity | Main fields |
+|---|---|
+| Site / project | Name, location, description, type, area, start, expected end, actual end, status, progress, stage note, budget, category budgets, contract value, client, photo |
+| Person | Name, role (Owner, Partner, Client, Other), phone, place, address, notes |
+| Document | Site, type, name, file (JPEG or PDF), size, thumbnail, pages, date added |
+| Budget category | Name (English and Malayalam), colour, standard share; custom categories allowed |
+| Material | Name, short name, Malayalam name, group, unit, usual supplier |
+| Supplier | Business name, contact person, phone, address, GSTIN, items supplied |
+| Material receipt | Site, supplier, material, date, quantity, rate, amount, invoice no., vehicle no. |
+| Worker | Name, trade, daily wage, phone, home town, date joined |
+| Site assignment | Worker, site, from date, to date |
+| Attendance | Worker, site, date, status (present, half, absent), wage for the day |
+| Receipt (money in) | Site, person, date, amount, type (income or loan / own money), payment mode, reference, note |
+| Payment (money out) | Site, kind (expense, supplier, wages, advance), category, date, amount, payment mode, reference, description, supplier or worker, vehicle, paid to, driver details, whose fund, paid by, advance recovered, bill photo |
+| Activity entry | Date and time, description of the change, sync status |
+
+## 6. Non-functional requirements
+
+- **NFR-1 Offline:** every screen and every entry works without a network. Entries wait in a queue and sync automatically when the network returns.
+- **NFR-2 Installable:** valid web app manifest and service worker, so the app installs on Android and desktop and opens without a browser bar.
+- **NFR-3 Performance:** screens open in under one second on a mid-range phone; document compression takes about one second per photo.
+- **NFR-4 Storage:** documents are compressed on the phone before upload to save mobile data and server space.
+- **NFR-5 Usability:** large touch targets, one-hand use, forms that keep entered data when the user leaves to add a supplier or client, and clear error messages next to each field.
+- **NFR-6 Localisation:** all labels in English and Malayalam; Indian rupee and date formats.
+- **NFR-7 Accuracy:** all money held as whole rupees (or paise) without rounding errors; screens and reports use the same calculations.
+- **NFR-8 Security (production):** PIN lock on the device, secure owner login, HTTPS only, data backed up daily on the server.
+- **NFR-9 Browsers:** current Chrome, Edge, Safari and Firefox on Android, iOS, Windows and macOS.
+
+## 7. Screens
+
+| Screen | Purpose |
+|---|---|
+| Splash and PIN login | Open and unlock the app |
+| Home | Projects grid and Quick Actions |
+| Sites | All sites, Active and Completed |
+| Site – Overview, Documents, Materials, Expenses, Funds, Members, Budget, P&L | Everything about one site |
+| Add / Edit Site | Project, client, budget and documents |
+| Add Material, Add Expense, Receive Funds, Pay Supplier, Pay Worker, Mark Attendance | Quick-entry forms |
+| Add Supplier, Add Worker, Add Person, Add Client (popup), Add Category (popup) | Master records |
+| Materials | All material receipts |
+| Financial overview | Income and expenses across all sites by period |
+| Fund utilization | Money received, used and balance by person and site |
+| Workers and worker ledger | Days, wages, advances and dues |
+| Suppliers and supplier ledger | Purchases, payments and dues |
+| People and person page | Contributions and use by site |
+| Payment detail | Full record of one payment |
+| Reports | All reports with Excel and PDF export |
+| Notifications, Activity log, Settings | Alerts, change history and preferences |
+
+## 8. Sample data in the prototype
+
+The prototype is filled with realistic data for four sites in Kollam district, recorded up to 10 December 2026:
+
+| Site | Location | Type | Status |
+|---|---|---|---|
+| Green Valley Homes | Kottiyam, Kollam | G+1 residence | Active |
+| Lakeview Residency | Thevally, Kollam | G+1 residence (4 BHK) | Active |
+| Sree Nilayam Villa | Karunagappally, Kollam | Single-storey villa (3 BHK) | Active |
+| Hilltop Residence | Kottarakkara, Kollam | G+1 residence | Completed |
+
+It also includes the owner, three partners, four clients, 18 workers in eight trades, seven local suppliers and ten materials, with matching attendance, material receipts, payments and receipts.
+
+## 9. Change history
+
+| Change | Summary |
+|---|---|
+| 1 | Home: summary boxes removed; projects moved to the top in a two-column grid with larger photos |
+| 2 | Add Site: project and client details, document upload from camera or gallery with on-phone compression, Documents tab with view, download, share and print |
+| 3 | Client dropdown with + popup; + for custom budget categories |
+| 4 | + next to supplier dropdowns; returns to the form with data kept and the new supplier selected |
+| 5 | Material amount = quantity × rate, editable |
+| 6 and 7 | One row of five Quick Actions (Add Site, Receive Funds, Add Expense, Add Material, View Reports) on Home and in each site |
+| 8 | "Investment" renamed "Loan" |
+| 9 | Equipment & Transportation expense fields: vehicle, date, amount, Paid To / Person Name, driver or provider details, additional details |
+| 10 | "Whose Fund" label; Custom / Own Pocket replaced by a person dropdown |
+| 11 | Expenses use the common project fund; Receive Funds as Income or Loan / own money; consolidated Total Amount |
+| 12 | Members / Attendance section in each site with photo, Present / Absent and payment amount |
+
+## 10. For the development phase
+
+The prototype proves the screens and rules. The production build must add:
+
+- a server database (MySQL) as the master copy, with real two-way sync between phone and laptop and conflict handling;
+- secure owner login and session handling in addition to the device PIN;
+- document storage on the server, with documents served only to the logged-in owner;
+- daily backups and an export / restore option;
+- server-side checks on every entry, matching the rules in section 4;
+- automated tests for every calculation in section 4;
+- optional for later: staff logins with limited access, SMS or WhatsApp payment receipts, and repayment tracking for loans.
