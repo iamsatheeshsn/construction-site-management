@@ -6,7 +6,7 @@ Construction Site Management and Financial Tracking (Progressive Web App)
 |---|---|
 | Product | ConstructFlow – construction site management and financial tracking |
 | Document | Software requirements and functional specification |
-| Version | 1.0 – covers the working prototype including Changes 1–12 |
+| Version | 1.1 – covers the working prototype including Changes 1–13 |
 | Date | 11 December 2026 |
 | Live prototype | https://construction-site-management-two.vercel.app |
 | Source code | https://github.com/iamsatheeshsn/construction-site-management |
@@ -90,27 +90,28 @@ Requirement IDs are used for tracking during development and testing.
 
 ### 3.2 Home dashboard
 
-- **FR-2.1** All projects are shown at the top in a two-column grid of large cards. Each card has a real photo of the site, the site name, location, status and progress.
+- **FR-2.1** All projects are shown at the top in a two-column grid of large cards. Each card has a real photo of the site, the site name, location and status (Active or Completed).
 - **FR-2.2** A single row of five Quick Actions sits below the projects: Add Site, Receive Funds, Add Expense, Add Material, View Reports.
 - **FR-2.3** Tapping a project card opens that site.
 - **FR-2.4** No summary boxes for total budget or total spend on the Home screen (removed in Change 1).
 
 ### 3.3 Sites (projects)
 
-- **FR-3.1** The Sites screen lists all sites with Active and Completed tabs, each with photo, location, budget used and progress.
+- **FR-3.1** The Sites screen lists sites under Active, Completed and All tabs, each with photo, location, budget used (%), budget, amount spent, and funds available (profit for completed sites).
 - **FR-3.2 Add Site form – project details:** site / project name, site location, project description / other details, start date, expected end date, total project budget.
 - **FR-3.3 Client details:** a Client dropdown listing existing clients. A + button next to it opens a popup to add a new client (name, phone, address, notes). The new client is selected immediately and their phone and address are filled in. A person already recorded as a partner can also be chosen as a client.
 - **FR-3.4** Client phone number, client address and additional client details are shown and editable on the form.
 - **FR-3.5 Budget by category:** the total budget is split into Materials, Labour, Equipment & Transportation and Miscellaneous. A + button adds a custom category (for example "Interior"). Duplicate category names are refused.
 - **FR-3.6** If some category amounts are left blank, the remaining budget is shared between them in proportion to their standard shares.
 - **FR-3.7 More details (optional, collapsed):** building type, built-up area (sqft), contract value (₹).
-- **FR-3.8 Edit Site** additionally shows status (Planning, Active, On hold, Completed), progress percentage and a stage note.
+- **FR-3.8 Edit Site** additionally shows the status: Active or Completed. Marking a site Completed records the completion date and makes its final profit and loss available.
 - **FR-3.9 Validation:** name, location, start date and budget are required; site names must be unique; phone numbers must be valid 10-digit Indian mobile numbers.
 - **FR-3.10** A site menu offers Edit site, Export site report and Export P&L.
+- **FR-3.11** Project progress (percentage complete or stage of work) is **not captured** and is not shown anywhere in the application.
 
 ### 3.4 Site screen
 
-- **FR-4.1** Each site has a header photo, name, location, client and progress, followed by the Quick Actions row for that site.
+- **FR-4.1** Each site has a header photo, name, location, building type, start date, expected (or actual) end date, budget and amount spent, followed by the Quick Actions row for that site.
 - **FR-4.2** Tabs: Overview, Documents, Materials, Expenses, Funds, Members, Budget, P&L.
 - **FR-4.3 Overview:** budget used, cost to date, funds available, amounts due to suppliers and workers, project description and client contact details.
 - **FR-4.4** The Documents tab shows the number of documents as a badge.
@@ -194,8 +195,9 @@ Requirement IDs are used for tracking during development and testing.
 ### 3.12 Budget monitoring
 
 - **FR-12.1** The Budget tab compares the budget with the actual cost for each category and in total.
-- **FR-12.2** Categories over budget are highlighted. The projected final cost is the cost to date plus the budget for the work not yet done (budget × remaining progress).
-- **FR-12.3** An alert is raised when a site's projected cost is above its budget.
+- **FR-12.2** Categories over budget are highlighted, with the amount over.
+- **FR-12.3** For the whole site the tab shows the estimated budget, cost to date, budget used (%) and the remaining budget, or the amount over budget.
+- **FR-12.4** An alert is raised when a site has used 90% or more of its budget, and again when its cost to date is above the budget.
 
 ### 3.13 People (contributors)
 
@@ -228,7 +230,7 @@ Requirement IDs are used for tracking during development and testing.
 
 The app raises these alerts automatically:
 
-- a site's projected cost is above its budget;
+- a site has used 90% or more of its budget, or its cost to date is above the budget;
 - attendance is not marked today for a site with workers assigned;
 - funds available for a site are below ₹1,50,000;
 - large amounts are due to a supplier;
@@ -268,7 +270,7 @@ Tapping an alert opens the related screen.
 
 | Entity | Main fields |
 |---|---|
-| Site / project | Name, location, description, type, area, start, expected end, actual end, status, progress, stage note, budget, category budgets, contract value, client, photo |
+| Site / project | Name, location, description, type, area, start, expected end, actual end, status (active or completed), budget, category budgets, contract value, client, photo |
 | Person | Name, role (Owner, Partner, Client, Other), phone, place, address, notes |
 | Document | Site, type, name, file (JPEG or PDF), size, thumbnail, pages, date added |
 | Budget category | Name (English and Malayalam), colour, standard share; custom categories allowed |
@@ -343,6 +345,7 @@ It also includes the owner, three partners, four clients, 18 workers in eight tr
 | 10 | "Whose Fund" label; Custom / Own Pocket replaced by a person dropdown |
 | 11 | Expenses use the common project fund; Receive Funds as Income or Loan / own money; consolidated Total Amount |
 | 12 | Members / Attendance section in each site with photo, Present / Absent and payment amount |
+| 13 | Project progress removed: not captured and not shown; budget monitoring uses cost to date |
 
 ## 10. For the development phase
 

@@ -173,12 +173,10 @@
     return M(`ps:${pid}`, () => {
       const p = proj(pid); const c = costs(pid); const f = fundsIn(pid); const paid = cashOut(pid);
       const w = wageTotals(pid); const supDue = sum(db.suppliers, (s) => supplierStats(s.id, pid).due);
-      const progress = p.status === 'completed' ? 1 : p.progress / 100;
-      const projected = p.status === 'completed' ? c.total : Math.round(c.total + p.budget * (1 - progress));
       return {
         p, cost: c.total, costs: c, paid, revenue: f.revenue, investment: f.investment, received: f.total,
-        available: f.total - paid, supDue, wageDue: w.due, advBal: w.advBal, progress, projected,
-        variance: p.budget - projected, overPct: (projected - p.budget) / p.budget,
+        available: f.total - paid, supDue, wageDue: w.due, advBal: w.advBal,
+        used: pct(c.total, p.budget), remaining: p.budget - c.total, over: c.total > p.budget,
       };
     });
   }
@@ -188,7 +186,6 @@
     return {
       p, revenue: s.revenue, investment: s.investment, cashPaid: s.paid, supDue: s.supDue, wageDue: s.wageDue, advBal: s.advBal,
       finalCost, costs: s.costs, profit: s.revenue - finalCost, contract: p.contract, receivable: p.contract - s.revenue,
-      projectedProfit: p.contract - s.projected, projected: s.projected,
     };
   }
   function portfolio() {
@@ -196,8 +193,7 @@
       const act = activeProjects();
       const budget = sum(act, (p) => p.budget); const cost = sum(act, (p) => projectStats(p.id).cost);
       const available = sum(act, (p) => projectStats(p.id).available);
-      const progress = budget ? sum(act, (p) => p.budget * p.progress) / budget : 0;
-      return { budget, cost, available, progress: Math.round(progress), count: act.length };
+      return { budget, cost, available, count: act.length };
     });
   }
   const currentSite = (wid) => {
@@ -212,7 +208,8 @@
       const out = [];
       for (const p of activeProjects()) {
         const s = projectStats(p.id);
-        if (s.projected > p.budget) out.push({ icon: 'alert', tone: 'red', title: `${p.name} may exceed budget`, body: `Projected final cost ${inrK(s.projected)} against a budget of ${inrK(p.budget)} (${(s.overPct * 100).toFixed(1)}% over).`, go: `#/site/${p.id}/budget` });
+        if (s.over) out.push({ icon: 'alert', tone: 'red', title: `${p.name} is over budget`, body: `Cost to date ${inrK(s.cost)} against a budget of ${inrK(p.budget)} (over by ${inr(-s.remaining)}).`, go: `#/site/${p.id}/budget` });
+        else if (s.used >= 90) out.push({ icon: 'alert', tone: 'orange', title: `${p.name} has used ${s.used}% of its budget`, body: `Cost to date ${inrK(s.cost)} against a budget of ${inrK(p.budget)}. ${inr(s.remaining)} left.`, go: `#/site/${p.id}/budget` });
         const marked = byP('attendance', p.id).some((a) => a.date === TODAY);
         if (!marked && crewOn(p.id, TODAY).length) out.push({ icon: 'clock', tone: 'orange', title: `Attendance not marked – ${p.name}`, body: `${crewOn(p.id, TODAY).length} workers are assigned to this site today.`, go: `#/attendance?site=${p.id}` });
         if (s.available < 150000) out.push({ icon: 'wallet', tone: 'orange', title: `Low funds – ${p.name}`, body: `Only ${inr(s.available)} available for this site.`, go: `#/site/${p.id}/funds` });
@@ -402,9 +399,9 @@
     const list = activeProjects().concat(db.projects.filter((p) => p.status === 'completed'));
     const tile = (p) => {
       const done = p.status === 'completed';
-      return `<button class="pgrid-card" data-go="#/site/${p.id}" aria-label="${esc(p.name)}, ${done ? t('Completed') : p.progress + '% ' + t('Complete')}">${sitePhoto(p, { building: !done })}
+      return `<button class="pgrid-card" data-go="#/site/${p.id}" aria-label="${esc(p.name)}, ${t(done ? 'Completed' : 'Active')}">${sitePhoto(p, { building: !done })}
         <span class="pill ${done ? 'done' : 'act'}">${t(done ? 'Completed' : 'Active')}</span>
-        <span class="pgrid-ov"><b>${esc(p.name)}</b><span>${done ? t('Completed') : `${p.progress}% ${t('Complete')}`}</span>${bar(p.progress, '#4CC21F', true)}</span></button>`;
+        <span class="pgrid-ov"><b>${esc(p.name)}</b><span>${icon('pin', 12)} ${esc(p.location.split(',')[0])}</span></span></button>`;
     };
     return {
       nav: 'home', html: `<div class="hdr hdr-home hdr-slim">
@@ -426,9 +423,9 @@
     const s = projectStats(p.id); const done = p.status === 'completed';
     return `<button class="site-card" data-go="#/site/${p.id}"><span class="sc-img">${sitePhoto(p, { building: !done })}<span class="pill ${done ? 'done' : 'act'}">${t(done ? 'Completed' : 'Active')}</span></span>
       <span class="sc-body"><b>${esc(p.name)}</b><span class="muted">${icon('pin', 14)} ${esc(p.location)} · ${esc(p.type || '')}</span>
-      <span class="row between sc-prog"><span>${t('Progress')}</span><b>${p.progress}%</b></span>${bar(p.progress)}
+      <span class="row between sc-prog"><span>${t('Budget used')}</span><b class="${s.over ? 'neg' : ''}">${s.used}%</b></span>${bar(Math.min(100, s.used), s.over ? '#E5484D' : undefined)}
       <span class="sc-nums"><span><small>${t('Budget')}</small><b>${inrK(p.budget)}</b></span><span><small>${t('Spent')}</small><b>${inrK(s.cost)}</b></span><span><small>${done ? t('Profit') : t('Available')}</small><b class="${done ? (pnl(p.id).profit >= 0 ? 'pos' : 'neg') : ''}">${inrK(done ? pnl(p.id).profit : s.available)}</b></span></span>
-      ${!done && s.projected > p.budget ? `<span class="warn">${icon('alert', 14)} Projected ${((s.overPct) * 100).toFixed(1)}% over budget</span>` : ''}${pendingTag(p.id)}</span></button>`;
+      ${!done && s.over ? `<span class="warn">${icon('alert', 14)} Over budget by ${inr(-s.remaining)}</span>` : ''}${pendingTag(p.id)}</span></button>`;
   }
   function vSites() {
     const list = db.projects.filter((p) => ui.sitesTab === 'all' || (ui.sitesTab === 'active' ? p.status !== 'completed' : p.status === 'completed'));
@@ -450,7 +447,6 @@
         <span class="pill ${done ? 'done' : 'act'} hero-pill">${t(done ? 'Completed' : 'Active')}</span></div>
       <div class="body pull">
         <div class="card pd-head"><h2>${esc(p.name)}</h2><p class="muted">${icon('pin', 14)} ${esc(p.location)} · ${esc(p.type || '')}</p>
-          <div class="pd-prog">${ring(p.progress, 104, 11, '#3FAE1A', '#E6EBF5', true, '#0F1B3D')}<div class="grow"><b>${t('Project Progress')}</b>${bar(p.progress)}<p class="muted small">${esc(p.stageNote || '')}</p></div></div>
           <div class="pd-dates"><span>${icon('calendar', 18)}<span><small>${t('Start')}</small><b>${dFmt(p.start)}</b></span></span><span>${icon('calendar', 18)}<span><small>${t(done ? 'Completed on' : 'Expected')}</small><b>${dFmt(done ? p.actualEnd : p.expectedEnd)}</b></span></span></div>
           <div class="pd-tiles"><span class="tile">${icon('target', 18)}<span><small>${t('Budget')}</small><b>${inr(p.budget)}</b></span></span><span class="tile">${icon('pie', 18)}<span><small>${t('Spent')}</small><b>${inr(s.cost)}</b></span></span></div>
         </div>
@@ -477,7 +473,7 @@
         ['Contract value', inr(p.contract)], ['Built-up area', `${num(p.area)} sqft`],
         ['Funds received', inr(s.received)], ['Funds available', inr(s.available), 'hl'],
         ['Supplier dues', inr(s.supDue)], ['Wages due', inr(s.wageDue)],
-        [t('Projected final cost'), `${inr(s.projected)} <span class="tag ${s.projected > p.budget ? 'bad' : 'good'}">${s.projected > p.budget ? t('Over budget') : t('Within budget')}</span>`],
+        [t('Budget used'), `${s.used}% <span class="tag ${s.over ? 'bad' : 'good'}">${s.over ? t('Over budget') : t('Within budget')}</span>`],
       ])}</div>
       <button class="btn primary block" data-act="open-report" data-tab="site" data-site="${p.id}">${t('View Full Details')} ${icon('chevron', 18)}</button>`;
   }
@@ -570,11 +566,9 @@
     }).join('')}<div class="two"><button class="add-cat" data-act="cat-add">${icon('plus', 18)} ${t('Add budget category')}</button><button class="add-cat" data-go="#/edit/site/${p.id}">${icon('edit', 16)} ${t('Edit budget')}</button></div></div>
       <div class="card">${kv([
         ['Estimated budget', inr(p.budget)], [t('Cost to date'), inr(s.cost)], ['Budget used', `${pct(s.cost, p.budget)}%`],
-        ['Remaining budget', inr(p.budget - s.cost)], ['Work completed', `${p.progress}%`],
-        [t('Projected final cost'), inr(s.projected), 'hl'],
-        [s.variance >= 0 ? 'Expected saving' : 'Expected overrun', `<span class="${s.variance >= 0 ? 'pos' : 'neg'}">${inr(Math.abs(s.variance))}</span>`],
-      ])}<p class="muted small">Projection = cost to date + the budget for the work still to be done.</p></div>
-      <button class="btn ghost block" data-go="#/edit/site/${p.id}">${icon('edit', 18)} Edit budget & progress</button>`;
+        s.over ? ['Over budget by', `<span class="neg">${inr(-s.remaining)}</span>`, 'hl'] : ['Remaining budget', `<span class="pos">${inr(s.remaining)}</span>`, 'hl'],
+      ])}</div>
+      <button class="btn ghost block" data-go="#/edit/site/${p.id}">${icon('edit', 18)} ${t('Edit budget')}</button>`;
   }
   function pnlStatement(pid) {
     const r = pnl(pid); const p = r.p; const done = p.status === 'completed';
@@ -588,7 +582,7 @@
       ['− Advances to recover from workers', inr(r.advBal)], [t('Final project cost'), inr(r.finalCost), 'tot'],
     ])}<h3 class="h3">Cost by category</h3>${kv(SEED.categories.map((ct) => [catName(ct.id), inr(r.costs[ct.id])]))}
       <div class="pl-result ${r.profit >= 0 ? 'pos' : 'neg'}"><span>${done ? (r.profit >= 0 ? t('Profit') : t('Loss')) : 'Profit so far (received − cost)'}</span><b>${inr(r.profit)}</b><small>${r.revenue ? ((r.profit / r.revenue) * 100).toFixed(1) + '% of revenue' : ''}</small></div>
-      ${done ? '' : `<p class="muted small">Draft: project is ${p.progress}% complete. Expected profit at completion: <b>${inr(r.projectedProfit)}</b> (contract ${inrK(r.contract)} − projected cost ${inrK(r.projected)}).</p>`}`;
+      ${done ? '' : `<p class="muted small">Draft: the site is still running, so these are the figures to date. The final statement is ready once the site is marked Completed.</p>`}`;
   }
   function sitePnl(p) {
     return `<div class="card">${sectionHead(p.status === 'completed' ? t('Final Project Profit & Loss') : 'Profit & Loss (draft)')}${pnlStatement(p.id)}</div>
@@ -1107,8 +1101,7 @@
       ${field('Contract value (₹)', inp('contract', 'number', p ? p.contract : '', 'min="0" inputmode="numeric"'), 'Amount the client agreed to pay, if fixed')}
       <div class="sub-fs"><b>Budget by category</b><div class="cat-list" data-catlist>${SEED.categories.map((ct) => catField(ct, b)).join('')}</div><button type="button" class="add-cat" data-act="cat-add">${icon('plus', 18)} ${t('Add budget category')}</button><p class="hint" data-out="bsum"></p><button type="button" class="mini-btn" data-act="auto-split">Auto-split from budget</button><p class="hint">Categories left blank share the rest of the budget in typical Kerala house proportions.</p></div>
       </details>
-      ${id ? `<fieldset class="fs"><legend>Progress</legend>${field(`Progress: <span data-out="prog">${p.progress}%</span>`, inp('progress', 'range', p.progress, 'min="0" max="100" step="1"'))}
-      ${field('Status', sel('status', [['active', 'Active'], ['completed', 'Completed']], p.status))}${field('Stage note', inp('stageNote', 'text', p.stageNote || ''))}</fieldset>` : ''}`, id ? t('Save') : t('Create site'));
+      ${id ? `<fieldset class="fs"><legend>${t('Status')}</legend>${field(t('Status'), sel('status', [['active', t('Active')], ['completed', t('Completed')]], p.status), 'Mark the site Completed when the work is handed over. Its final profit and loss is then shown.')}</fieldset>` : ''}`, id ? t('Save') : t('Create site'));
   }
   function fWorker() {
     fstate = { kind: 'worker' };
@@ -1202,7 +1195,6 @@
       if (h) h.textContent = c ? `${c.name}: saved details are filled in below` : 'Choose a client, or tap + to add a new one';
       const b = sum(SEED.categories, (ct) => +f['b_' + ct.id].value || 0); const tot = +f.budget.value || 0;
       const o = f.querySelector('[data-out="bsum"]'); if (o) o.textContent = tot ? `Categories add up to ${inr(b)} of ${inr(tot)}${b !== tot ? ` (difference ${inr(tot - b)})` : ' ✓'}` : '';
-      const pr = f.querySelector('[data-out="prog"]'); if (pr && f.progress) pr.textContent = f.progress.value + '%';
     },
   };
   const FORM_RADIO = {
@@ -1279,12 +1271,11 @@
       docs.forEach((d) => touched.push(d.id));
       const nd = docs.length ? ` (${docs.length} ${docs.length === 1 ? 'document' : 'documents'})` : '';
       if (editing) {
-        Object.assign(fields, { progress: +f.progress.value, status: f.status.value, stageNote: f.stageNote.value.trim() });
-        if (fields.status === 'completed') { fields.progress = 100; fields.actualEnd = proj(editing).actualEnd || TODAY; } else fields.actualEnd = null;
+        fields.status = f.status.value; fields.actualEnd = fields.status === 'completed' ? (proj(editing).actualEnd || TODAY) : null;
         editRec('projects', editing, fields); overlay.edit.projectBudgets ||= {}; overlay.edit.projectBudgets[editing] = bud;
         commit(`Site updated – ${fields.name}${nd}`);
       } else {
-        addRec('projects', { id: pid, ...fields, actualEnd: null, status: 'active', progress: 0, hue: overlay.seq % 4, stageNote: 'Work yet to start' });
+        addRec('projects', { id: pid, ...fields, actualEnd: null, status: 'active', hue: overlay.seq % 4 });
         overlay.edit.projectBudgets ||= {}; overlay.edit.projectBudgets[pid] = bud; commit(`New site – ${fields.name}${nd}`);
       }
       const btn = f.querySelector('[type="submit"]'); btn.disabled = true; btn.textContent = 'Saving…';
@@ -1348,10 +1339,10 @@
     if (kind === 'site' || kind === 'pnl') {
       const pid = opt.site; const s = projectStats(pid); const p = s.p; const r = pnl(pid);
       R.title = kind === 'pnl' ? `${p.name} – ${p.status === 'completed' ? 'Final Profit & Loss Statement' : 'Profit & Loss (draft)'}` : `${p.name} – Site Financial Report`;
-      R.summary = [['Site', `${p.name}, ${p.location}`], ['Client', person(p.client).name], ['Status', `${p.status === 'completed' ? 'Completed ' + dFmt(p.actualEnd) : 'Active, ' + p.progress + '% complete'}`], ['Start', dFmt(p.start)],
+      R.summary = [['Site', `${p.name}, ${p.location}`], ['Client', person(p.client).name], ['Status', `${p.status === 'completed' ? 'Completed ' + dFmt(p.actualEnd) : 'Active'}`], ['Start', dFmt(p.start)],
         ['Contract value', r.contract], ['Estimated budget', p.budget], ['Income received', r.revenue], ['Partner loans', r.investment], ['Cash paid out', r.cashPaid],
         ['Pending supplier payments', r.supDue], ['Wages due', r.wageDue], ['Advances to recover', r.advBal], ['Final project cost', r.finalCost], [p.status === 'completed' ? 'Profit / Loss' : 'Profit so far', r.profit]];
-      if (p.status !== 'completed') R.summary.push(['Projected final cost', s.projected], ['Expected profit at completion', r.projectedProfit]);
+      if (p.status !== 'completed') R.summary.push(['Budget used %', s.used], [s.over ? 'Over budget by' : 'Remaining budget', Math.abs(s.remaining)]);
       const b = db.projectBudgets[pid] || {};
       R.sections.push({ name: 'Budget vs actual', cols: ['Category', 'Budget', 'Actual', 'Variance', 'Used %'], rows: SEED.categories.map((ct) => [ct.en, b[ct.id] || 0, s.costs[ct.id], (b[ct.id] || 0) - s.costs[ct.id], pct(s.costs[ct.id], b[ct.id] || 0)]), total: ['Total', p.budget, s.cost, p.budget - s.cost, pct(s.cost, p.budget)] });
       R.sections.push({ name: 'Contributions', cols: ['Person', 'Role', 'Received', 'Used', 'Balance'], rows: projectPeople(pid).map((pr) => { const f = personFunds(pr.id, pid); return [pr.name, pr.role, f.received, f.used, f.balance]; }) });
@@ -1384,7 +1375,7 @@
     } else if (kind === 'budget') {
       R.title = 'Budget vs Actual – All Sites';
       R.sections.push({ name: 'All sites', cols: ['Site', 'Category', 'Budget', 'Actual', 'Variance', 'Used %'], rows: db.projects.flatMap((p) => SEED.categories.map((ct) => { const b = (db.projectBudgets[p.id] || {})[ct.id] || 0; const a = costs(p.id)[ct.id]; return [p.name, ct.en, b, a, b - a, pct(a, b)]; })) });
-      R.sections.push({ name: 'Projection', cols: ['Site', 'Budget', 'Cost to date', 'Progress %', 'Projected final', 'Variance'], rows: db.projects.map((p) => { const s = projectStats(p.id); return [p.name, p.budget, s.cost, p.progress, s.projected, p.budget - s.projected]; }) });
+      R.sections.push({ name: 'Budget use by site', cols: ['Site', 'Budget', 'Cost to date', 'Used %', 'Remaining'], rows: db.projects.map((p) => { const s = projectStats(p.id); return [p.name, p.budget, s.cost, s.used, s.remaining]; }) });
     } else if (kind === 'expenses') {
       const pr = periodRange(ui.expPeriod); const pid = ui.expSite || null; const c = costs(pid, pr.cur);
       R.title = `Expense Report – ${pid ? proj(pid).name : 'All sites'}`; R.summary = [['Period', pr.label]];
@@ -1509,7 +1500,7 @@
     'exp-period': (el) => { ui.expPeriod = el.dataset.v; render({ keepScroll: true }); },
     'open-report': (el) => { ui.reportTab = el.dataset.tab; if (el.dataset.tab === 'pnl') ui.pnlSite = el.dataset.site; else ui.reportSite = el.dataset.site; go('#/reports'); },
     'act-more': () => { ui.actLimit += 40; render({ keepScroll: true }); },
-    'site-menu': (el) => { const id = el.dataset.id; openSheet(`<div class="card list flat"><button class="li" data-go="#/edit/site/${id}"><span class="li-ic tone-blue">${icon('edit', 20)}</span><span class="li-main"><b>Edit site, budget & progress</b></span></button>
+    'site-menu': (el) => { const id = el.dataset.id; openSheet(`<div class="card list flat"><button class="li" data-go="#/edit/site/${id}"><span class="li-ic tone-blue">${icon('edit', 20)}</span><span class="li-main"><b>Edit site & budget</b></span></button>
       <button class="li" data-go="#/attendance?site=${id}"><span class="li-ic tone-purple">${icon('hardhat', 20)}</span><span class="li-main"><b>${t('Mark Attendance')}</b></span></button>
       <button class="li" data-act="export" data-r="site" data-site="${id}"><span class="li-ic tone-green">${icon('download', 20)}</span><span class="li-main"><b>Site financial report</b><span>Excel or PDF</span></span></button>
       <button class="li" data-act="export" data-r="pnl" data-site="${id}"><span class="li-ic tone-orange">${icon('trophy', 20)}</span><span class="li-main"><b>Profit & Loss statement</b><span>Excel or PDF</span></span></button></div>`, { title: proj(id).name }); },
