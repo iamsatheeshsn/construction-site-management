@@ -6,7 +6,7 @@ Construction Site Management and Financial Tracking (Progressive Web App)
 |---|---|
 | Product | ConstructFlow – construction site management and financial tracking |
 | Document | Software requirements and functional specification |
-| Version | 2.3 – covers the working prototype including Changes 1–28 |
+| Version | 2.5 – covers the working prototype including Changes 1–30 |
 | Date | 11 December 2026 |
 | Live prototype | https://construction-site-management-two.vercel.app |
 | Source code | https://github.com/iamsatheeshsn/construction-site-management |
@@ -82,7 +82,7 @@ Requirement IDs are used for tracking during development and testing.
 
 - **FR-1.1** The app opens with a splash screen, then a 4-digit PIN lock screen. A fingerprint/face button is shown for devices that support it.
 - **FR-1.2** Bottom navigation with Home, Sites, + (quick add), Reports and **Wages**. Wages asks which site (as in FR-2.2) and opens its Daily Wages screen. The **More** tab and the **menu (☰) button** on Home are hidden for now (kept in the app, not shown), so the More screen with Materials, Workers, Suppliers, Contributors, Fund utilization, Financial overview, Activity and Settings is not reachable from the menus.
-- **FR-1.3** The + button opens a quick-add menu in this order: Add Site, Receive Funds, Add Expense, Add Material, Pay Supplier, Pay Worker, Wages. Reports are opened from the Reports tab in the bottom bar. There is no separate Mark Attendance menu: attendance and daily wages are done from each site's **Wages** screen (FR-10.9).
+- **FR-1.3** The + button (and Quick Actions → View All on Home) opens a quick-add menu in this order: Add Site, Receive Funds, Add Expense, Add Material, Pay Supplier, **Add Workers**, Wages. Add Workers replaces Pay Worker here: it first asks which active site (each listed with its number of workers and location; skipped when there is only one active site), then opens the same Add Workers pop-up as the site page (FR-10.2a). Pay Worker is still available from a site's Members tab and a worker's page. Reports are opened from the Reports tab in the bottom bar. There is no separate Mark Attendance menu: daily wages are entered from each site's **Wages** screen (FR-10.9).
 - **FR-1.4** A notification bell shows alerts (see 3.16), with a count of unread alerts.
 - **FR-1.5** The More menu lists Materials, Financial overview, Fund utilization, Workers, Suppliers, People (contributors), Activity log, Notifications and Settings.
 - **FR-1.6** Every saved entry shows a "Waiting to upload" tag until it is synced, then "Uploaded".
@@ -94,7 +94,7 @@ Requirement IDs are used for tracking during development and testing.
 
 - **FR-2.1** Projects are shown at the top in a three-column grid of compact cards. Each card has a real photo of the site, the site name, location and status (Active or Completed). Active sites come first.
 - **FR-2.5** Up to nine projects are shown. With more than nine, the ninth card becomes "+N more projects", which opens the Sites list.
-- **FR-2.2** A single row of five Quick Actions sits below the projects: Add Site, Receive Funds, Add Expense, Add Material, **Wages**. Wages (here and in the + menu) first asks which site, listing each active site with its number of workers and whether today's wages are entered, then opens that site's Wages screen. With only one active site it opens that site directly.
+- **FR-2.2** A single row of six small Quick Actions sits below the projects: Add Site, Receive Funds, Add Expense, Add Material, **Add Workers**, **Wages**. Add Workers asks which site, then opens the Add Workers pop-up (as in FR-1.3). Wages (here and in the + menu) first asks which site, listing each active site with its number of workers and whether today's wages are entered, then opens that site's Wages screen. With only one active site it opens that site directly.
 - **FR-2.3** Tapping a project card opens that site.
 - **FR-2.4** No summary boxes for total budget or total spend on the Home screen (removed in Change 1).
 
@@ -385,6 +385,8 @@ It also includes the owner (Shijesh, the signed-in user), three partners, four c
 | 26 | Site Add Workers opens a pop-up to pick existing workers from the pool (search, tick, Add to site; moves them from another site); New worker kept for someone not in the list |
 | 27 | Reports: date range filter (All dates, This Month, Last Month, This Year, or From / To) on every tab and in the downloads |
 | 28 | Excel download hidden (PDF only); More tab replaced by Wages in the bottom bar; Home menu (☰) button hidden |
+| 29 | Quick Actions (View All / + menu): Pay Worker renamed Add Workers; choose a site first, then the Add Workers pop-up |
+| 30 | Home Quick Actions row: Add Workers added just before Wages; six smaller buttons |
 
 ## 10. For the development phase
 

@@ -395,11 +395,12 @@
   function unlock() { sessionStorage.setItem('cf-unlocked', '1'); depth = 0; replaceTo('#/home'); }
 
   // the same five actions, in the same order, on Home and inside every project
-  const quickRow = (pid) => { const q = pid ? `?site=${pid}` : ''; return `<div class="qa qa5" role="toolbar" aria-label="${t('Quick Actions')}">
+  const quickRow = (pid) => { const q = pid ? `?site=${pid}` : ''; return `<div class="qa qa5 qa6" role="toolbar" aria-label="${t('Quick Actions')}">
       <button data-go="#/new/site"><span class="qa-ic navy">${icon('sites', 22)}</span>${t('Add Site')}</button>
       <button data-go="#/new/receipt${q}"><span class="qa-ic green">${icon('rupee', 22)}</span>${t('Receive Funds')}</button>
       <button data-go="#/new/expense${q}"><span class="qa-ic blue">${icon('receipt', 22)}</span>${t('Add Expense')}</button>
       <button data-go="#/new/material${q}"><span class="qa-ic orange">${icon('cart', 22)}</span>${t('Add Material')}</button>
+      <button data-act="${pid ? 'add-workers' : 'workers-pick'}"${pid ? ` data-site="${pid}"` : ''}><span class="qa-ic teal">${icon('hardhat', 20)}</span>${t('Add Workers')}</button>
       <button data-act="wages-pick"${pid ? ` data-site="${pid}"` : ''}><span class="qa-ic purple">${icon('users', 22)}</span>${t('Wages')}</button></div>`; };
   const siteQuickRow = (pid) => `<div class="qa qa-site" role="toolbar" aria-label="${t('Quick Actions')}">
       <button data-go="#/new/expense?site=${pid}"><span class="qa-ic blue">${icon('receipt', 22)}</span>${t('Add Expense')}</button>
@@ -1547,7 +1548,7 @@
       <button data-go="#/new/site"><span class="qa-ic navy">${icon('sites', 24)}</span>${t('Add Site')}</button><button data-go="#/new/receipt"><span class="qa-ic green">${icon('rupee', 24)}</span>${t('Receive Funds')}</button>
       <button data-go="#/new/expense"><span class="qa-ic blue">${icon('receipt', 24)}</span>${t('Add Expense')}</button><button data-go="#/new/material"><span class="qa-ic orange">${icon('cart', 24)}</span>${t('Add Material')}</button>
       <button data-go="#/new/supplier-payment"><span class="qa-ic green">${icon('truck', 24)}</span>${t('Pay Supplier')}</button>
-      <button data-go="#/new/worker-payment"><span class="qa-ic orange">${icon('rupee', 24)}</span>${t('Pay Worker')}</button><button data-act="wages-pick"><span class="qa-ic purple">${icon('users', 24)}</span>${t('Wages')}</button></div>`, { title: t('Quick Actions') }),
+      <button data-act="workers-pick"><span class="qa-ic teal">${icon('hardhat', 24)}</span>${t('Add Workers')}</button><button data-act="wages-pick"><span class="qa-ic purple">${icon('users', 24)}</span>${t('Wages')}</button></div>`, { title: t('Quick Actions') }),
     'close-sheet': () => closeSheet(),
     // Wages from Home or the + menu: choose the site first (straight in when there is only one active site)
     'wages-pick': (el) => {
@@ -1555,6 +1556,13 @@
       if (!sites.length) return toast('No active sites');
       openSheet(`<div class="card list flat">${sites.map((p) => { const n = crewOn(p.id, TODAY).length; const marked = byP('attendance', p.id).some((a) => a.date === TODAY);
         return `<button class="li" data-go="#/wages?site=${p.id}"><span class="li-ic tone-purple">${icon('sites', 20)}</span><span class="li-main"><b>${esc(p.name)}</b><span>${n} ${n === 1 ? t('Worker') : t('Workers')} · ${esc(p.location)}</span></span>${n ? (marked ? `<span class="spill ok"><i></i>${t('Entered')}</span>` : `<span class="spill nm"><i></i>${t('Not entered')}</span>`) : ''}</button>`; }).join('')}</div>`, { title: `${t('Wages')} – ${t('Choose site')}` });
+    },
+    // Quick Actions → Add Workers: choose the site first, then the same pop-up as the site page
+    'workers-pick': () => {
+      const sites = activeProjects(); if (!sites.length) return toast('No active sites');
+      if (sites.length === 1) return addWorkersSheet(sites[0].id);
+      openSheet(`<p class="small muted pool-sub">${t('Choose the site to add workers to.')}</p><div class="card list flat">${sites.map((p) => { const n = crewOn(p.id, TODAY).length;
+        return `<button class="li" data-act="add-workers" data-site="${p.id}"><span class="li-ic tone-teal">${icon('sites', 20)}</span><span class="li-main"><b>${esc(p.name)}</b><span>${n} ${n === 1 ? t('Worker') : t('Workers')} · ${esc(p.location)}</span></span>${icon('chevron', 18, 'muted')}</button>`; }).join('')}</div>`, { title: `${t('Add Workers')} – ${t('Choose site')}` });
     },
     'funds-tab': (el) => { ui.fundsTabPid = el.dataset.pid; ui.fundsTab = el.dataset.v; render({ keepScroll: true }); },
     'mem-mark': (el) => {
