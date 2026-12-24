@@ -117,6 +117,21 @@
   // site status: label and colour class (green completed, yellow on going, red stopped)
   const siteState = (p) => (p.status === 'completed' ? ['Completed', 'done'] : p.status === 'stopped' ? ['Stopped', 'stop'] : ['On Going', 'act']);
   const siteIcon = (p, size) => `<span class="hs-ic st-${siteState(p)[1]}">${icon({ act: 'crane', stop: 'pause', done: 'houseCheck' }[siteState(p)[1]], size)}</span>`; // a different icon and colour for each status
+  // drawing at the top of a site's Overview: building work with a crane, a halted building behind a barrier, or a finished house
+  function siteScene(p) {
+    const st = siteState(p)[1]; const k = Math.max(0, db.projects.indexOf(p)) % 3;
+    const win = (x, y, cols, rows) => { let d = ''; for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) d += `M${x + c * 9} ${y + r * 9}h5v5h-5z`; return `<path class="w" d="${d}"/>`; };
+    const back = '<path opacity=".28" d="M0 60V42h16v-8h18v14h14V36h16v12h22V38h18v10h20V34h18v12h18v14z"/>';
+    const shell = [
+      `<path opacity=".95" d="M84 60V36h44v24z"/><path opacity=".7" d="M128 60V45h20v15z"/>${win(89, 40, 4, 2)}<path opacity=".95" d="M86 36v-6h2v6zM98 36v-6h2v6zM110 36v-6h2v6zM124 36v-6h2v6z"/>`,
+      `<path opacity=".95" d="M92 60V34h28v26z"/><path opacity=".7" d="M120 60V42h28v18zM78 60V48h14v12z"/>${win(97, 38, 2, 2)}${win(125, 46, 2, 1)}<path opacity=".95" d="M94 34v-5h2v5zM105 34v-5h2v5zM116 34v-5h2v5z"/>`,
+      `<path opacity=".95" d="M80 60V40h32v20z"/><path opacity=".7" d="M112 60V34h32v26z"/>${win(85, 44, 3, 1)}${win(117, 38, 3, 2)}<path opacity=".95" d="M82 40v-6h2v6zM95 40v-6h2v6zM108 40v-6h2v6z"/>`][k];
+    const crane = '<path fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round" d="M66 60V9M70 60V9M66 54l4-6-4-6 4-6-4-6 4-6-4-6M58 60h20M26 15h58M68 7l-36 8M68 7l14 8M36 15v9"/><path d="M32 24h8v6h-8zM78 15h7v6h-7z"/>';
+    const halt = '<path d="M54 44h38v7H54zM58 51h3v9h-3zM85 51h3v9h-3z"/><path class="w" d="M59 44h6l-5 7h-6zM71 44h6l-5 7h-6zM83 44h6l-5 7h-6z"/>';
+    const home = '<circle cx="42" cy="17" r="7" opacity=".55"/><path opacity=".75" d="M62 60V48h2v12zM63 32c6 0 9 5 9 9s-4 8-9 8-9-4-9-8 3-9 9-9zM147 60v-9h2v9zM148 39c4 0 7 4 7 7s-3 6-7 6-7-3-7-6 3-7 7-7z"/><path d="M80 60V43h54v17z" opacity=".95"/><path d="M74 44l33-17 33 17z"/><path class="w" d="M102 47h10v13h-10zM86 47h9v7h-9zM119 47h9v7h-9z"/>';
+    const front = st === 'done' ? home : st === 'stop' ? shell + halt : crane + shell;
+    return `<svg viewBox="0 0 320 60" preserveAspectRatio="xMidYMax slice" fill="#fff" aria-hidden="true">${back}<g transform="translate(160)">${back}</g><g transform="translate(62)">${front}</g></svg>`;
+  }
   const siteProgress = (p) => (p.status === 'completed' ? 100 : Math.max(0, Math.min(100, Math.round(+p.progress || 0))));
   const byP = (tb, pid) => M(`${tb}:${pid}`, () => (pid ? db[tb].filter((r) => r.pid === pid) : db[tb]));
   const inRange = (d, r) => !r || ((!r.from || d >= r.from) && (!r.to || d <= r.to));
@@ -459,8 +474,8 @@
     const notes = notifications().length;
     const list = ['active', 'stopped', 'completed'].flatMap((st) => db.projects.filter((p) => p.status === st));
     const more = list.length > HOME_SITES;
-    const row = (p) => `<button class="hs" data-go="#/site/${p.id}" aria-label="${esc(p.name)}, ${t(siteState(p)[0])}"><span class="hs-top">${siteIcon(p, 16)}<span class="hs-name"><b>${esc(p.name)}</b><small>${esc(p.location)}</small></span></span>
-          <span class="hs-st">${sitePill(p)}</span></button>`;
+    const row = (p) => `<button class="hs" data-go="#/site/${p.id}" aria-label="${esc(p.name)}, ${t(siteState(p)[0])}"><span class="hs-top">${siteIcon(p, 15)}${sitePill(p)}</span>
+          <span class="hs-name"><b>${esc(p.name)}</b><small>${icon('pin', 11)}<i>${esc(p.location)}</i></small></span></button>`;
     return {
       nav: 'home', html: `<header class="hdr"><div class="tb">${SHOW_MENU ? `<button class="icon-btn w" data-go="#/more" aria-label="Menu">${icon('menu')}</button>` : ''}<span class="hdr-logo">${logo(34)}</span>
         <div class="tb-title"><h1>ConstructFlow</h1><p>${t('Hello')}, Shijesh</p></div>
@@ -481,9 +496,8 @@
   const progRow = (p) => `<span class="prog-row"><small>${t('Completion')}</small>${progBar(p)}<b>${siteProgress(p)}%</b></span>`;
   function siteCard(p) {
     const s = projectStats(p.id); const done = p.status === 'completed';
-    return `<button class="site-card" data-go="#/site/${p.id}"><span class="sc-top">${siteIcon(p, 17)}<span class="li-main"><b>${esc(p.name)}</b><span>${esc(p.location)}${p.area ? ` · ${num(p.area)} sq ft` : ''}</span></span>${sitePill(p)}</span>
-      ${progRow(p)}
-      <span class="sc-prog"><small>${t('Budget used')}</small>${bar(Math.min(100, s.used), s.over ? '#E5484D' : undefined, true)}<b class="${s.over ? 'neg' : ''}">${s.used}%</b></span>
+    return `<button class="site-card" data-go="#/site/${p.id}"><span class="sc-top">${siteIcon(p, 18)}<span class="li-main"><b>${esc(p.name)}</b><span>${icon('pin', 11)} ${esc(p.location)}${p.area ? ` · ${num(p.area)} sq ft` : ''}</span></span>${sitePill(p)}</span>
+      <span class="sc-bars"><span><small>${t('Completion')}</small><b>${siteProgress(p)}%</b>${progBar(p)}</span><span><small>${t('Budget used')}</small><b class="${s.over ? 'neg' : ''}">${s.used}%</b>${bar(Math.min(100, s.used), s.over ? '#E5484D' : undefined, true)}</span></span>
       <span class="sc-nums"><span><small>${t('Budget')}</small><b>${inrK(p.budget)}</b></span><span><small>${t('Spent')}</small><b>${inrK(s.cost)}</b></span><span><small>${done ? t('Profit') : t('Available')}</small><b class="${done ? (pnl(p.id).profit >= 0 ? 'pos' : 'neg') : ''}">${inrK(done ? pnl(p.id).profit : s.available)}</b></span></span>
       ${!done && s.over ? `<span class="warn">${icon('alert', 12)} Over budget by ${inr(-s.remaining)}</span>` : ''}${pendingTag(p.id)}</button>`;
   }
@@ -515,7 +529,7 @@
     const cl = person(p.client); const done = p.status === 'completed';
     const cell = (ic, label, v) => `<div>${icon(ic, 15)}<span><small>${t(label)}</small><b>${v}</b></span></div>`;
     const pays = byP('payments', p.id);
-    return `<div class="card so-card"><div class="so-top">${sitePill(p)}${progRow(p)}</div>
+    return `<div class="card so-card st-${siteState(p)[1]}"><div class="pc-art">${siteScene(p)}${sitePill(p)}</div><div class="so-top">${progRow(p)}</div>
         <div class="so-grid">${cell('calendar', 'Start Date', dFmt(p.start))}${cell('calendar', done ? 'Completed on' : 'Expected Completion', dFmt(done ? p.actualEnd : p.expectedEnd))}${cell('target', 'Budget', inr(p.budget))}${cell('rupee', 'Amount Spent', inr(s.cost))}</div></div>
       <div class="card list exp-card">${sectionHead(t('Expenses'), `<button class="link" data-go="#/new/expense?site=${p.id}">${icon('plus', 13)} ${t('Add Expense')}</button>`)}
         ${pays.slice(-5).reverse().map(expItem).join('') || empty('No expenses yet.', 'receipt')}

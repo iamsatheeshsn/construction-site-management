@@ -6,7 +6,7 @@ Construction Site Management and Financial Tracking (Progressive Web App)
 |---|---|
 | Product | ConstructFlow – construction site management and financial tracking |
 | Document | Software requirements and functional specification |
-| Version | 2.17 – covers the working prototype including Changes 1–63 |
+| Version | 2.25 – covers the working prototype including Changes 1–71 |
 | Date | 24 December 2026 |
 | Live prototype | https://construction-site-management-two.vercel.app |
 | Source code | https://github.com/iamsatheeshsn/construction-site-management |
@@ -88,23 +88,24 @@ Requirement IDs are used for tracking during development and testing.
 - **FR-1.6** Every saved entry shows a "Waiting to upload" tag until it is synced, then "Uploaded".
 - **FR-1.7 Dropdowns** use 13 px text. Tapping one opens the app's own list from the bottom of the screen (the current choice ticked, a search box for lists longer than eight items) instead of the phone's large built-in list. Keyboard users keep the normal dropdown.
 - **FR-1.8 Updates:** when a new version is published, an open app updates itself the next time it is opened or brought back to the screen. If the user is in the middle of a form, a "Tap to update" bar is shown instead, so nothing typed is lost.
-- **FR-1.9 Look:** green as the main colour with bright, colour-coded icons and soft coloured panels (the same colour means the same kind of entry everywhere), in a compact layout matched to the Club application: text of about 11 to 14 px, fields and buttons about 36 px high, small icons, and the full width of the phone screen. Every form uses the same sizes. The typeface is Plus Jakarta Sans, with Anek Malayalam for Malayalam text.
+- **FR-1.9 Look:** green as the main colour with bright, colour-coded icons (the same colour means the same kind of entry everywhere) on one plain soft mint page background (#EAF5EE), without coloured panels or background gradients, in a compact layout matched to the Club application: text of about 11 to 14 px, fields and buttons about 36 px high, small icons, and the full width of the phone screen. Every form uses the same sizes. All cards share one style: white with rounded corners, a thin line and a soft shadow, the card's heading separated by a thin line, compact padding (about 10 px) and an equal gap of about 9 px between cards. List rows stay about 40 px high so they are easy to tap. The typeface is Plus Jakarta Sans, with Anek Malayalam for Malayalam text.
 - **FR-1.10 Forms:** form fields have no placeholder (example) text; labels and short hints say what to enter. Every add or edit form and pop-up opens with its first field to fill in already highlighted and selected. Dates and dropdowns that already have a value, such as the site, are passed over.
 - **FR-1.11 Logo:** a green rounded tile with one white line that draws a roof and wall, curls into a C and flows out as a wave, around a lit window. The same logo is used on the opening screen, PIN screen, Home title bar, printed reports and the installed app icon. The browser tab icon is a simplified version that stays clear at small sizes.
 - **FR-1.7** The Activity log lists entries newest first in the same style as Home (FR-2.6), one card per day with the day's total money in and money out (material purchases are not counted), and a "show more" button.
 
 ### 3.2 Home dashboard
 
-- **FR-2.1** Sites are shown at the top as compact cards, two per row, with no photo. Each card shows a small icon that shows its status (**crane** on yellow for On Going, **pause** on red for Stopped, **house with a tick** on green for Completed), the site name, location and **status**. Completion is not shown here; it is on the Sites list and the site page. Status colours: **On Going yellow, Stopped red, Completed green**. On Going sites come first, then Stopped, then Completed.
+- **FR-2.1** Sites are shown at the top as compact white cards, two per row, with no photo or picture. Each card shows a small icon that shows its status (**crane** on yellow for On Going, **pause** on red for Stopped, **house with a tick** on green for Completed), the site name, location and **status**. Completion is not shown here; it is on the Sites list and the site page. Status colours: **On Going yellow, Stopped red, Completed green**. On Going sites come first, then Stopped, then Completed.
 - **FR-2.5** Up to ten sites are shown. With more than ten, the last entry becomes "+N more", which opens the Sites list.
-- **FR-2.2** Six small Quick Actions sit below the sites, three per row, each a small icon in its own colour with a short label: Add Site, Receive Funds, Add Expense, Add Material, **Add Workers**, **Wages**. Add Workers asks which site, then opens the Add Workers pop-up (as in FR-1.3). Wages (here and in the + menu) first asks which site, listing each active site with its number of workers and whether today's wages are entered, then opens that site's Wages screen. With only one active site it opens that site directly.
+- **FR-2.2** Six Quick Actions sit below the sites, three per row, each a white square card with an icon in its own colour and a short label: Add Site, Receive Funds, Add Expense, Add Material, **Add Workers**, **Wages**. Add Workers asks which site, then opens the Add Workers pop-up (as in FR-1.3). Wages (here and in the + menu) first asks which site, listing each active site with its number of workers and whether today's wages are entered, then opens that site's Wages screen. With only one active site it opens that site directly.
 - **FR-2.3** Tapping a site opens it.
 - **FR-2.4** No summary boxes for total budget or total spend on the Home screen (removed in Change 1).
 - **FR-2.6** Recent Activity shows the latest eight entries, grouped by day (Today, Yesterday or the weekday, with the date). Each row has a round coloured icon, what it was and who or what it was for on the left, and the amount with the site name on the right. Money in is green with a plus sign; money out has a minus sign. A material purchase has no sign, because the money goes out with the supplier payment.
+- **FR-2.7 Spacing:** Home follows the Club application's dashboard: white cards with rounded corners and a soft shadow, one equal gap between all cards (8 to 12 px depending on the phone width), and each section title followed by a thin divider line across the screen, with about 20 px above the title and 10 px below it.
 
 ### 3.3 Sites (projects)
 
-- **FR-3.1** The Sites screen lists sites under On Going, Stopped, Completed and All tabs, each with the same status icon as Home (FR-2.1), location, status, completion (%), budget used (%), budget, amount spent, and funds available (profit for completed sites).
+- **FR-3.1** The Sites screen lists sites under On Going, Stopped, Completed and All tabs, each as a compact full-width card with the same status icon as Home (FR-2.1), location, status, completion (%), budget used (%), budget, amount spent, and funds available (profit for completed sites).
 - **FR-3.2 Add Site form – project details:** site / project name, site location, **area (sq ft, required, above 0)**, project description / other details, start date, total project budget. The expected end date, with the work completed (%) beside it, and the budget by category are the last two sections of the form, after the client and the documents.
 - **FR-3.3 Client details:** a Client dropdown listing existing clients. A + button next to it opens a popup to add a new client (name, phone, address, notes). The new client is selected immediately and their phone and address are filled in. A person already recorded as a partner can also be chosen as a client.
 - **FR-3.4** Client phone number, client address and additional client details are shown and editable on the form.
@@ -424,6 +425,14 @@ It also includes the owner (Shijesh, the signed-in user), three partners, four c
 | 61 | More sample photos in every site gallery, with credits on the Photo credits page |
 | 62 | Notifications redesigned: grouped by urgency, with amounts and direct action buttons |
 | 63 | Bell opens a panel with the first alerts and View more; notification list made compact with smaller text and collapsible groups |
+| 64 | Home: white action and site cards, equal gaps, more padding and more space between sections, following the Club application |
+| 65 | Home: project cards redesigned with a status-coloured picture band, a white status label and a location pin |
+| 66 | Sites list and site Overview: project cards redesigned with the status-coloured picture band; one shared card style on every screen |
+| 67 | Home: compact site cards without a picture, more space around section headings; plain backgrounds instead of tints and gradients on every screen |
+| 68 | Home: divider line beside each section title, with smaller gaps between sections |
+| 69 | Sites list: compact cards without the picture; completion and budget used side by side |
+| 70 | Plain soft mint page background (#EAF5EE) on every screen except login and the opening screen |
+| 71 | All cards made more compact: smaller padding, rows, icons and gaps on every screen |
 
 ## 10. For the development phase
 
