@@ -6,7 +6,7 @@ Construction Site Management and Financial Tracking (Progressive Web App)
 |---|---|
 | Product | ConstructFlow – construction site management and financial tracking |
 | Document | Software requirements and functional specification |
-| Version | 2.15 – covers the working prototype including Changes 1–61 |
+| Version | 2.17 – covers the working prototype including Changes 1–63 |
 | Date | 24 December 2026 |
 | Live prototype | https://construction-site-management-two.vercel.app |
 | Source code | https://github.com/iamsatheeshsn/construction-site-management |
@@ -83,7 +83,7 @@ Requirement IDs are used for tracking during development and testing.
 - **FR-1.1** The app opens with a splash screen, then a 4-digit PIN lock screen. A fingerprint/face button is shown for devices that support it.
 - **FR-1.2** Bottom navigation with Home, Sites, + (quick add), Reports and **Wages**. Wages asks which site (as in FR-2.2) and opens its Daily Wages screen. The **More** tab and the **menu (☰) button** on Home are hidden for now (kept in the app, not shown), so the More screen with Materials, Workers, Suppliers, Contributors, Fund utilization, Financial overview, Activity and Settings is not reachable from the menus.
 - **FR-1.3** The + button opens a compact quick-add menu just above the bottom bar, with small icons and short labels in two columns, in this order: Add Site, Receive Funds, Add Expense, Add Material, **Add Workers**, Wages, Pay Supplier. Add Workers replaces Pay Worker here: it first asks which active site (each listed with its number of workers and location; skipped when there is only one active site), then opens the same Add Workers pop-up as the site page (FR-10.2a). Pay Worker is still available from a worker's page while older wages are due. Reports are opened from the Reports tab in the bottom bar. There is no separate Mark Attendance menu: daily wages are entered from each site's **Wages** screen (FR-10.9).
-- **FR-1.4** A notification bell shows alerts (see 3.16), with a count of unread alerts.
+- **FR-1.4** The notification bell on Home shows the number of alerts (see 3.16). Tapping it opens a panel under the title bar with the first four alerts and **View more**, which opens the full list. The bell, the close button or a tap outside closes the panel.
 - **FR-1.5** The More menu lists Materials, Financial overview, Fund utilization, Workers, Suppliers, People (contributors), Activity log, Notifications and Settings.
 - **FR-1.6** Every saved entry shows a "Waiting to upload" tag until it is synced, then "Uploaded".
 - **FR-1.7 Dropdowns** use 13 px text. Tapping one opens the app's own list from the bottom of the screen (the current choice ticked, a search box for lists longer than eight items) instead of the phone's large built-in list. Keyboard users keep the normal dropdown.
@@ -264,7 +264,7 @@ The app raises these alerts automatically:
 - wages due this week;
 - final P&L is ready for a completed site.
 
-Tapping an alert opens the related screen.
+Alerts are grouped as **Needs attention**, **Payments due** and **Updates**, each with a count; tapping a group heading collapses or opens it. Every alert is a compact row with a coloured icon, the site or supplier, the kind of alert, and the amount or percentage. Budget alerts also show a thin bar. Tapping an alert opens the related screen; a small button on the row goes straight to Daily Wages (Enter), Receive Funds (Add) or Pay Supplier (Pay now).
 
 ### 3.17 Settings
 
@@ -422,6 +422,8 @@ It also includes the owner (Shijesh, the signed-in user), three partners, four c
 | 59 | Add and edit forms open with the first field to fill in highlighted and selected |
 | 60 | New logo, app icons and browser tab icon |
 | 61 | More sample photos in every site gallery, with credits on the Photo credits page |
+| 62 | Notifications redesigned: grouped by urgency, with amounts and direct action buttons |
+| 63 | Bell opens a panel with the first alerts and View more; notification list made compact with smaller text and collapsible groups |
 
 ## 10. For the development phase
 

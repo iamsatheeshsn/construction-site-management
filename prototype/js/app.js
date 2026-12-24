@@ -246,22 +246,23 @@
     return Object.values(by).sort((a, b) => (a.date < b.date ? 1 : -1));
   });
 
+  // g: now = needs attention, due = payments due, info = updates. body is a function so it follows the current language.
   function notifications() {
     return M('notes', () => {
       const out = [];
       for (const p of openProjects()) {
-        const s = projectStats(p.id);
-        if (s.over) out.push({ icon: 'alert', tone: 'red', title: `${p.name} is over budget`, body: `Cost to date ${inrK(s.cost)} against a budget of ${inrK(p.budget)} (over by ${inr(-s.remaining)}).`, go: `#/site/${p.id}/budget` });
-        else if (s.used >= 90) out.push({ icon: 'alert', tone: 'orange', title: `${p.name} has used ${s.used}% of its budget`, body: `Cost to date ${inrK(s.cost)} against a budget of ${inrK(p.budget)}. ${inr(s.remaining)} left.`, go: `#/site/${p.id}/budget` });
+        const s = projectStats(p.id); const spent = () => `${t('Spent')} ${inrK(s.cost)} / ${inrK(p.budget)}`; const budget = `#/site/${p.id}/budget`;
+        if (s.over) out.push({ g: 'now', icon: 'alert', tone: 'red', kind: 'Over budget', who: p.name, val: `+${inr(-s.remaining)}`, body: spent, bar: 100, go: budget });
+        else if (s.used >= 90) out.push({ g: 'now', icon: 'alert', tone: 'orange', kind: 'Budget almost used', who: p.name, val: `${s.used}%`, body: spent, bar: s.used, go: budget });
         const marked = byP('attendance', p.id).some((a) => a.date === TODAY);
-        if (p.status === 'active' && !marked && crewOn(p.id, TODAY).length) out.push({ icon: 'clock', tone: 'orange', title: `Wages not entered – ${p.name}`, body: `${crewOn(p.id, TODAY).length} workers are assigned to this site today.`, go: `#/wages?site=${p.id}` });
-        if (s.available < 150000) out.push({ icon: 'wallet', tone: 'orange', title: `Low funds – ${p.name}`, body: `Only ${inr(s.available)} available for this site.`, go: `#/site/${p.id}/funds` });
+        if (p.status === 'active' && !marked && crewOn(p.id, TODAY).length) out.push({ g: 'now', icon: 'clock', tone: 'orange', kind: 'Wages not entered', who: p.name, body: () => `${t('Today')} · ${nWorkers(crewOn(p.id, TODAY).length)}`, go: `#/wages?site=${p.id}`, btn: ['Enter Wages', `#/wages?site=${p.id}`, 'Enter'] });
+        if (s.available < 150000) out.push({ g: 'now', icon: 'wallet', tone: 'red', kind: 'Low funds', who: p.name, val: inr(s.available), body: () => t('Available for this site'), go: `#/site/${p.id}/funds`, btn: ['Receive Funds', `#/new/receipt?site=${p.id}`, 'Add'] });
       }
       const dues = db.suppliers.map((sp) => ({ sp, due: sum(db.projects, (p) => supplierStats(sp.id, p.id).due) })).filter((x) => x.due > 50000).sort((a, b) => b.due - a.due);
-      for (const { sp, due } of dues.slice(0, 2)) out.push({ icon: 'truck', tone: 'blue', title: `${inr(due)} due to ${sp.name}`, body: 'Outstanding for material deliveries.', go: `#/supplier/${sp.id}` });
+      for (const { sp, due } of dues.slice(0, 2)) out.push({ g: 'due', icon: 'truck', tone: 'sky', kind: 'Supplier payment due', who: sp.name, val: inr(due), body: () => '', go: `#/supplier/${sp.id}`, btn: ['Pay Supplier', `#/new/supplier-payment?supplier=${sp.id}`, 'Pay now'] });
       const wd = sum(openProjects(), (p) => projectStats(p.id).wageDue);
-      if (wd > 0) out.push({ icon: 'users', tone: 'blue', title: `Wages due this week: ${inr(wd)}`, body: 'Weekly wages are settled on Saturday.', go: '#/workers' });
-      for (const p of db.projects.filter((x) => x.status === 'completed')) out.push({ icon: 'trophy', tone: 'green', title: `Final P&L ready – ${p.name}`, body: `Profit ${inr(pnl(p.id).profit)} on revenue ${inrK(pnl(p.id).revenue)}.`, go: `#/site/${p.id}/pnl` });
+      if (wd > 0) out.push({ g: 'due', icon: 'users', tone: 'purple', kind: 'Wages due', who: 'All sites', val: inr(wd), body: () => t('Settled on Saturday'), go: '#/workers' });
+      for (const p of db.projects.filter((x) => x.status === 'completed')) { const r = pnl(p.id); out.push({ g: 'info', icon: 'trophy', tone: r.profit < 0 ? 'red' : 'green', kind: 'Final P&L ready', who: p.name, val: inr(Math.abs(r.profit)), good: r.profit >= 0, body: () => `${t(r.profit < 0 ? 'Loss' : 'Profit')}`, go: `#/site/${p.id}/pnl` }); }
       return out;
     });
   }
@@ -463,7 +464,7 @@
     return {
       nav: 'home', html: `<header class="hdr"><div class="tb">${SHOW_MENU ? `<button class="icon-btn w" data-go="#/more" aria-label="Menu">${icon('menu')}</button>` : ''}<span class="hdr-logo">${logo(34)}</span>
         <div class="tb-title"><h1>ConstructFlow</h1><p>${t('Hello')}, Shijesh</p></div>
-        <div class="tb-actions"><span data-syncslot>${syncChip()}</span><button class="icon-btn w bell" data-go="#/notifications" aria-label="Notifications, ${notes} new">${icon('bell')}${notes ? `<span class="badge">${notes}</span>` : ''}</button></div></div></header>
+        <div class="tb-actions"><span data-syncslot>${syncChip()}</span><button class="icon-btn w bell" data-act="bell" aria-haspopup="dialog" aria-expanded="${!!document.getElementById('np')}" aria-label="${t('Notifications')}, ${notes}">${icon('bell')}${notes ? `<span class="badge">${notes}</span>` : ''}</button></div></div></header>
       <div class="body">
         ${sectionHead(t('Sites'), `<button class="link" data-go="#/sites">${t('View All')} ${icon('chevron', 12)}</button>`)}
         <div class="hs-grid" role="group" aria-label="${t('Sites')}">${list.slice(0, more ? HOME_SITES - 1 : HOME_SITES).map(row).join('')}${more ? `<button class="hs hs-more" data-go="#/sites"><span class="hs-ic">${icon('more', 15)}</span><b>+${list.length - HOME_SITES + 1} more</b></button>` : ''}</div>
@@ -951,9 +952,38 @@
     const row = ([use, file, by, lic, url]) => `<div class="li static"><span class="li-main"><b>${esc(use)}</b><span><a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(file.replace(/ /g, '_'))}" target="_blank" rel="noopener">${esc(file)}</a></span><span class="li-meta">By ${esc(by)} · ${url ? `<a href="${url}" target="_blank" rel="noopener">${esc(lic)}</a>` : esc(lic)}</span></span></div>`;
     return { nav: 'more', html: `${topbar('Photo credits')}<div class="body"><p class="muted small">Site and material photos are from Wikimedia Commons, used under the licences shown. They were resized and cropped for this prototype. The sites, people and figures in the app are sample data; the photos show real places that are not these projects.</p><div class="card list">${PHOTO_CREDITS.map(row).join('')}</div></div>` };
   }
-  function vNotifications() {
-    return { nav: 'more', html: `${topbar(t('Notifications'))}<div class="body"><div class="card list">${notifications().map((n) => `<button class="li" data-go="${n.go}"><span class="li-ic tone-${n.tone}">${icon(n.icon, 20)}</span><span class="li-main"><b>${esc(n.title)}</b><span>${esc(n.body)}</span></span></button>`).join('') || empty('All clear.', 'bell')}</div></div>` };
+  const NOTE_GROUPS = [['now', 'Needs attention'], ['due', 'Payments due'], ['info', 'Updates']];
+  function noteItem(n) {
+    const sub = [t(n.kind), n.body()].filter(Boolean).join(' · ');
+    return `<div class="nt nt-${n.tone}"><button class="nt-main" data-go="${n.go}"><span class="li-ic tone-${n.tone}">${icon(n.icon, 14)}</span>
+        <span class="nt-l"><b>${esc(t(n.who))}</b><span title="${esc(sub)}"><em>${esc(t(n.kind))}</em>${n.body() ? ` · ${esc(n.body())}` : ''}</span></span>
+        ${n.val ? `<b class="nt-v${n.good ? ' in' : ''}">${n.val}</b>` : ''}${n.btn ? '' : icon('chevron', 12)}</button>
+      ${n.btn ? `<button class="nt-btn" data-go="${n.btn[1]}" aria-label="${t(n.btn[0])} – ${esc(t(n.who))}"><span>${t(n.btn[2])}</span></button>` : ''}
+      ${n.bar ? `<i class="nt-bar" style="--w:${n.bar}%" aria-hidden="true"></i>` : ''}</div>`;
   }
+  const noNotes = () => empty(t('All clear. Nothing needs your attention.'), 'bell');
+  function vNotifications() {
+    const all = notifications();
+    const groups = NOTE_GROUPS.map(([g, l]) => [g, l, all.filter((n) => n.g === g)]).filter(([, , x]) => x.length);
+    return { nav: 'more', html: `${topbar(t('Notifications'))}<div class="body">${groups.map(([g, l, x]) => `<details class="card list nt-card" open><summary class="nt-h ${g}"><b>${t(l)}</b><span>${x.length}</span>${icon('chevron', 12)}</summary>${x.map(noteItem).join('')}</details>`).join('') || `<div class="card">${noNotes()}</div>`}</div>` };
+  }
+  // The bell on Home opens a panel with the first alerts. The bell, a tap outside or Esc closes it.
+  const BELL_MAX = 4;
+  function openBell() {
+    closeSheet(); closeBell(); const all = notifications(); const bell = app.querySelector('.bell'); const hdr = app.querySelector('.hdr'); if (!bell || !hdr) return;
+    const el = document.createElement('div'); el.id = 'np'; el.className = 'np';
+    const box = app.getBoundingClientRect(); el.style.top = `${hdr.getBoundingClientRect().bottom - box.top - app.clientTop}px`;
+    el.innerHTML = `<div class="np-bg" data-act="bell-close"></div><section class="np-box" role="dialog" aria-label="${t('Notifications')}" tabindex="-1">
+      <div class="np-h"><b>${t('Notifications')}</b>${all.length ? `<span>${all.length}</span>` : ''}<button data-act="bell-close" aria-label="${t('Close')}">${icon('x', 15)}</button></div>
+      <div class="np-list">${all.slice(0, BELL_MAX).map(noteItem).join('') || noNotes()}</div>
+      ${all.length ? `<button class="np-more" data-go="#/notifications">${t('View more')}${all.length > BELL_MAX ? ` (${all.length - BELL_MAX})` : ''} ${icon('chevron', 12)}</button>` : ''}</section>`;
+    app.appendChild(el); bell.setAttribute('aria-expanded', 'true'); requestAnimationFrame(() => el.classList.add('in')); el.querySelector('.np-box').focus({ preventScroll: true });
+  }
+  function closeBell(back) {
+    const el = document.getElementById('np'); if (!el) return; el.remove();
+    const bell = app.querySelector('.bell'); if (bell) { bell.setAttribute('aria-expanded', 'false'); if (back) bell.focus({ preventScroll: true }); }
+  }
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.getElementById('np')) closeBell(true); });
   function vActivity() {
     const all = activity(null, Infinity); let n = Math.min(ui.actLimit, all.length); while (n < all.length && all[n].date === all[n - 1].date) n++; // whole days, so the day totals are right
     return { nav: 'more', html: `${topbar(t('Recent Activity'))}<div class="body">${actDays(all.slice(0, n)).map((g) => `<div class="card list act-card">${actHead(g, true)}${g.items.map(actItem).join('')}</div>`).join('') || empty('No activity yet.')}
@@ -1627,6 +1657,8 @@
       ${qaBtn('data-go="#/new/site"', 'sites', 'Add Site')}${qaBtn('data-go="#/new/receipt"', 'rupee', 'Receive Funds')}${qaBtn('data-go="#/new/expense"', 'receipt', 'Add Expense')}${qaBtn('data-go="#/new/material"', 'cart', 'Add Material')}
       ${qaBtn('data-act="workers-pick"', 'hardhat', 'Add Workers')}${qaBtn('data-act="wages-pick"', 'users', 'Wages')}${qaBtn('data-go="#/new/supplier-payment"', 'truck', 'Pay Supplier')}</div>`, { title: t('Quick Actions'), cls: 'sheet-menu' }),
     'close-sheet': () => closeSheet(),
+    bell: () => { if (document.getElementById('np')) closeBell(true); else openBell(); },
+    'bell-close': () => closeBell(true),
     // Wages from Home or the + menu: choose the site first (straight in when there is only one active site)
     'wages-pick': (el) => {
       const sites = activeProjects(); if (el.dataset.site || sites.length === 1) return go(`#/wages?site=${el.dataset.site || sites[0].id}`);
@@ -2097,7 +2129,7 @@
       case 'new': v = ({ material: fMaterial, expense: fExpense, receipt: fReceipt, 'supplier-payment': fSupplierPay, 'worker-payment': fWorkerPay, site: fSite, worker: fWorker, supplier: fSupplier, person: fPerson }[r.parts[1]] || vNotFound)(r.q); break;
       default: v = vNotFound();
     }
-    const over = keepScroll && key === lastRoute ? ['viewer', 'sheet'].map((id) => document.getElementById(id)).filter(Boolean) : [];
+    const over = keepScroll && key === lastRoute ? ['viewer', 'sheet', 'np'].map((id) => document.getElementById(id)).filter(Boolean) : [];
     app.innerHTML = `<div class="screen ${r.name}${key !== lastRoute ? ' enter' : ''}">${statusBar()}<div class="scroll">${v.html}</div>${v.nav ? bottomNav(v.nav) : ''}</div>`;
     over.forEach((x) => app.appendChild(x));
     const sc2 = app.querySelector('.scroll');
@@ -2111,7 +2143,7 @@
   }
   window.addEventListener('hashchange', () => {
     if (goingBack) depth = Math.max(0, depth - 1); else if (!replacing) depth++;
-    goingBack = false; replacing = false; closeSheet(); closeViewer();
+    goingBack = false; replacing = false; closeSheet(); closeViewer(); closeBell();
     if (!/^#\/(wages|new\/worker)/.test(location.hash)) ui.wgKeep = null;
     if (!/^#\/site\/[^/]+\/funds/.test(location.hash)) ui.fundsTab = null; // Funds opens on Client Income; loans show only when tapped
     if (!/materials|^#\/new\/(material|supplier)/.test(location.hash)) Object.assign(ui, { matGroup: 'All', matPick: '', matQuery: '', matSearch: false, matLimit: 30 });
