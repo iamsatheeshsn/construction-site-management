@@ -535,6 +535,17 @@
     if (h) { pay.vehicle = h[1]; pay.paidTo = h[2]; pay.paidToInfo = h[3]; }
   }
 
+  // the current week uses the daily wages entry: one total per site and date, for the workers who worked. Today is left to be entered.
+  let paidUpTo = DATA_DATE; while (dow(paidUpTo) !== 6) paidUpTo = addDays(paidUpTo, -1);
+  const dayPay = {};
+  for (let i = attendance.length - 1; i >= 0; i--) {
+    const a = attendance[i]; if (a.date <= paidUpTo) continue;
+    if (a.date === DATA_DATE || !a.wage) { attendance.splice(i, 1); continue; }
+    const k = a.pid + a.date; const pay = (dayPay[k] ||= { id: `DW${a.pid}${a.date.replace(/-/g, '')}`, pid: a.pid, date: a.date, amount: 0, n: 0, kind: 'wages', cat: 'labour', mode: 'Cash', common: true });
+    pay.amount += a.wage; pay.n++; a.wage = 0; a.day = pay.id;
+  }
+  for (const { n, ...pay } of Object.values(dayPay)) payments.push({ ...pay, desc: `Daily wages – ${n} worker${n === 1 ? '' : 's'}` });
+
   const data = {
     DATA_DATE, people, categories, suppliers, materials, projects: cleanProjects, projectBudgets, workers,
     assignments: assignments.map(([wid, pid, from, to], i) => ({ id: `AS${i + 1}`, wid, pid, from, to: to === DATA_DATE ? null : to })),

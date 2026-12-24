@@ -3,7 +3,7 @@
  * and queued as "pending sync" to demonstrate the offline-first behaviour of the real app. */
 (function () {
   'use strict';
-  const { icon, house, material: matImg, logo, avatar, sitePhoto, splashPhoto, face, skyline, statusBar } = window.GFX;
+  const { icon, house, logo, avatar, splashPhoto, face, skyline, statusBar } = window.GFX;
   const t = window.I18N.t;
   const SEED = window.CF_SEED;
   const BASE_CATS = SEED.categories.slice();
@@ -41,6 +41,7 @@
 
   // ================= data store (seed + local changes) =================
   const TABLES = ['projects', 'workers', 'suppliers', 'people', 'materialReceipts', 'attendance', 'payments', 'adjustments', 'receipts', 'assignments'];
+  const NO_SUP = { id: 'none', name: 'Supplier not specified', deals: '' };
   let overlay; let db; let ver = 0; const memo = new Map(); let touched = [];
   function freshOverlay() { return { add: {}, edit: {}, pending: [], prefs: { lang: 'en', offline: false }, seq: 1 }; }
   function loadOverlay() { try { return JSON.parse(localStorage.getItem(KEY)) || freshOverlay(); } catch (e) { return freshOverlay(); } }
@@ -59,9 +60,11 @@
         const r = db[tb].find((x) => x.id === id); if (r) Object.assign(r, f);
       }
     }
+    for (const tb of ['payments', 'attendance']) db[tb] = db[tb].filter((r) => !r.gone); // removed from a wages entry
     for (const p of db.payments) { if (p.cat === 'equipment') p.cat = 'transport'; if (p.kind === 'expense') { delete p.funding; p.common = true; } } // expenses use the common project fund
     for (const b of Object.values(db.projectBudgets)) if ('equipment' in b) { b.transport = (b.transport || 0) + b.equipment; delete b.equipment; }
     for (const tb of ['materialReceipts', 'attendance', 'payments', 'adjustments', 'receipts']) db[tb].sort(byDate);
+    if (db.materialReceipts.some((r) => r.sid === NO_SUP.id)) db.suppliers.push({ ...NO_SUP }); // unpaid purchases with no supplier still count as dues
     ver++; memo.clear();
   }
   const M = (key, fn) => { if (memo.has(key)) return memo.get(key); const v = fn(); memo.set(key, v); return v; };
@@ -109,6 +112,12 @@
   const cat = (id) => SEED.categories.find((c) => c.id === id) || { id, en: id, ml: id, color: '#888' };
   const catName = (id) => (window.I18N.getLang() === 'ml' ? cat(id).ml : cat(id).en);
   const activeProjects = () => db.projects.filter((p) => p.status === 'active');
+  const openProjects = () => db.projects.filter((p) => p.status !== 'completed'); // on going and stopped: money is still owed on both
+  const firstPid = () => (activeProjects()[0] || db.projects[0]).id;
+  // site status: label and colour class (green completed, yellow on going, red stopped)
+  const siteState = (p) => (p.status === 'completed' ? ['Completed', 'done'] : p.status === 'stopped' ? ['Stopped', 'stop'] : ['On Going', 'act']);
+  const siteIcon = (p, size) => `<span class="hs-ic st-${siteState(p)[1]}">${icon({ act: 'crane', stop: 'pause', done: 'houseCheck' }[siteState(p)[1]], size)}</span>`; // a different icon and colour for each status
+  const siteProgress = (p) => (p.status === 'completed' ? 100 : Math.max(0, Math.min(100, Math.round(+p.progress || 0))));
   const byP = (tb, pid) => M(`${tb}:${pid}`, () => (pid ? db[tb].filter((r) => r.pid === pid) : db[tb]));
   const inRange = (d, r) => !r || ((!r.from || d >= r.from) && (!r.to || d <= r.to));
   const rk = (r) => (r ? `${r.from || ''}~${r.to || ''}` : '');
@@ -119,7 +128,7 @@
       const c = Object.fromEntries(SEED.categories.map((ct) => [ct.id, 0]));
       for (const m of byP('materialReceipts', pid)) if (inRange(m.date, range)) c.materials += m.amount;
       for (const a of byP('attendance', pid)) if (inRange(a.date, range)) c.labour += a.wage;
-      for (const p of byP('payments', pid)) if (p.kind === 'expense' && inRange(p.date, range)) c[p.cat] = (c[p.cat] || 0) + p.amount;
+      for (const p of byP('payments', pid)) if ((p.kind === 'expense' || p.kind === 'wages') && inRange(p.date, range)) c[p.cat] = (c[p.cat] || 0) + p.amount;
       c.total = sum(Object.values(c));
       return c;
     });
@@ -140,14 +149,24 @@
       return { purchases, paid, due: purchases - paid };
     });
   }
+  // what is still owed on each receipt: a payment made with the entry settles that receipt, other supplier payments settle the oldest first
+  const receiptDues = (sid, pid) => M(`rd:${sid}:${pid}`, () => {
+    const recs = byP('materialReceipts', pid).filter((r) => r.sid === sid); const due = Object.fromEntries(recs.map((r) => [r.id, r.amount])); let pool = 0;
+    for (const p of byP('payments', pid)) if (p.kind === 'supplier' && p.sid === sid) { const own = p.rid && due[p.rid] !== undefined ? Math.min(due[p.rid], p.amount) : 0; if (own) due[p.rid] -= own; pool += p.amount - own; }
+    for (const r of recs) { const x = Math.min(due[r.id], pool); due[r.id] -= x; pool -= x; }
+    return due;
+  });
+  const receiptDue = (r) => receiptDues(r.sid, r.pid)[r.id] || 0;
+  const payPill = (r) => { const d = receiptDue(r); return d <= 0 ? `<span class="spill ok">${t('Paid')}</span>` : d < r.amount ? `<span class="spill part">${t('Part paid')}</span>` : `<span class="spill due">${t('Unpaid')}</span>`; };
   function workerLedger(wid, pid) {
     return M(`wl:${wid}:${pid}`, () => {
       const att = byP('attendance', pid).filter((a) => a.wid === wid);
       const pays = byP('payments', pid).filter((p) => p.wid === wid);
       const adj = byP('adjustments', pid).filter((a) => a.wid === wid);
       const days = sum(att, (a) => (a.status === 'present' ? 1 : a.status === 'half' ? 0.5 : 0));
-      const earned = sum(att, (a) => a.wage);
-      const salary = sum(pays.filter((p) => p.kind === 'salary'), (p) => p.amount);
+      const own = sum(att, (a) => a.amt || 0); // this worker's part of a daily total, when it was entered: earned and paid together
+      const earned = sum(att, (a) => a.wage) + own;
+      const salary = sum(pays.filter((p) => p.kind === 'salary'), (p) => p.amount) + own;
       const advances = sum(pays.filter((p) => p.kind === 'advance'), (p) => p.amount);
       const recovered = sum(adj, (a) => a.amount);
       return { days, earned, salary, advances, recovered, advBal: advances - recovered, due: earned - salary - recovered };
@@ -195,7 +214,7 @@
   }
   function portfolio() {
     return M('portfolio', () => {
-      const act = activeProjects();
+      const act = openProjects();
       const budget = sum(act, (p) => p.budget); const cost = sum(act, (p) => projectStats(p.id).cost);
       const available = sum(act, (p) => projectStats(p.id).available);
       return { budget, cost, available, count: act.length };
@@ -208,20 +227,39 @@
   const crewOn = (pid, date) => db.workers.filter((w) => db.assignments.some((a) => a.wid === w.id && a.pid === pid && a.from <= date && (!a.to || a.to >= date)));
   const attOn = (wid, pid, date) => byP('attendance', pid).find((a) => a.wid === wid && a.date === date);
 
+  // ---------- daily wages: one payment per site and working date, for all the workers who worked that day ----------
+  // attendance rows with `day` belong to that payment. Rows with a wage and no `day` are older entries, recorded and paid worker by worker.
+  const dayEntry = (pid, date) => byP('payments', pid).find((p) => p.kind === 'wages' && p.date === date);
+  const dayCrew = (pay) => byP('attendance', pay.pid).filter((a) => a.day === pay.id);
+  const oldWage = (a) => !!a && !a.day && a.wage > 0;
+  // who can be picked for a date: assigned to the site on that date or now, or already recorded there
+  function wageCrew(pid, date) {
+    const p = proj(pid); const ids = new Set(crewOn(pid, date).concat(p.status === 'completed' ? [] : crewOn(pid, TODAY)).map((w) => w.id));
+    for (const a of byP('attendance', pid)) if (a.date === date && (a.day || a.wage > 0)) ids.add(a.wid);
+    return db.workers.filter((w) => ids.has(w.id));
+  }
+  const nWorkers = (n) => `${n} ${n === 1 ? t('worker') : t('workers')}`;
+  const wageDays = (pid) => M(`wd:${pid}`, () => {
+    const by = {}; const at = (d) => (by[d] ||= { date: d, n: 0, amount: 0, ids: [] });
+    for (const a of byP('attendance', pid)) if (a.day || a.wage > 0) { const x = at(a.date); x.n++; x.amount += a.wage; }
+    for (const p of byP('payments', pid)) if (p.kind === 'wages') { const x = at(p.date); x.amount += p.amount; x.ids.push(p.id); if (p.attachment) x.shot = true; }
+    return Object.values(by).sort((a, b) => (a.date < b.date ? 1 : -1));
+  });
+
   function notifications() {
     return M('notes', () => {
       const out = [];
-      for (const p of activeProjects()) {
+      for (const p of openProjects()) {
         const s = projectStats(p.id);
         if (s.over) out.push({ icon: 'alert', tone: 'red', title: `${p.name} is over budget`, body: `Cost to date ${inrK(s.cost)} against a budget of ${inrK(p.budget)} (over by ${inr(-s.remaining)}).`, go: `#/site/${p.id}/budget` });
         else if (s.used >= 90) out.push({ icon: 'alert', tone: 'orange', title: `${p.name} has used ${s.used}% of its budget`, body: `Cost to date ${inrK(s.cost)} against a budget of ${inrK(p.budget)}. ${inr(s.remaining)} left.`, go: `#/site/${p.id}/budget` });
         const marked = byP('attendance', p.id).some((a) => a.date === TODAY);
-        if (!marked && crewOn(p.id, TODAY).length) out.push({ icon: 'clock', tone: 'orange', title: `Wages not entered – ${p.name}`, body: `${crewOn(p.id, TODAY).length} workers are assigned to this site today.`, go: `#/wages?site=${p.id}` });
+        if (p.status === 'active' && !marked && crewOn(p.id, TODAY).length) out.push({ icon: 'clock', tone: 'orange', title: `Wages not entered – ${p.name}`, body: `${crewOn(p.id, TODAY).length} workers are assigned to this site today.`, go: `#/wages?site=${p.id}` });
         if (s.available < 150000) out.push({ icon: 'wallet', tone: 'orange', title: `Low funds – ${p.name}`, body: `Only ${inr(s.available)} available for this site.`, go: `#/site/${p.id}/funds` });
       }
       const dues = db.suppliers.map((sp) => ({ sp, due: sum(db.projects, (p) => supplierStats(sp.id, p.id).due) })).filter((x) => x.due > 50000).sort((a, b) => b.due - a.due);
       for (const { sp, due } of dues.slice(0, 2)) out.push({ icon: 'truck', tone: 'blue', title: `${inr(due)} due to ${sp.name}`, body: 'Outstanding for material deliveries.', go: `#/supplier/${sp.id}` });
-      const wd = sum(activeProjects(), (p) => projectStats(p.id).wageDue);
+      const wd = sum(openProjects(), (p) => projectStats(p.id).wageDue);
       if (wd > 0) out.push({ icon: 'users', tone: 'blue', title: `Wages due this week: ${inr(wd)}`, body: 'Weekly wages are settled on Saturday.', go: '#/workers' });
       for (const p of db.projects.filter((x) => x.status === 'completed')) out.push({ icon: 'trophy', tone: 'green', title: `Final P&L ready – ${p.name}`, body: `Profit ${inr(pnl(p.id).profit)} on revenue ${inrK(pnl(p.id).revenue)}.`, go: `#/site/${p.id}/pnl` });
       return out;
@@ -232,12 +270,13 @@
     const items = [];
     for (const m of byP('materialReceipts', pid)) {
       const it = m.items[0]; const mt = mat(it.mat);
-      items.push({ date: m.date, ts: m._ts, id: m.id, icon: 'cart', tone: 'green', title: 'Material Purchase', sub: `${mt.short} - ${qtyFmt(it.qty, it.unit)}`, amount: -m.amount, pid: m.pid, act: 'mr-detail' });
+      items.push({ date: m.date, ts: m._ts, id: m.id, icon: 'cart', tone: 'green', title: 'Material Purchase', sub: [mt.short, it.qty ? qtyFmt(it.qty, it.unit) : ''].filter(Boolean).join(' - '), amount: -m.amount, pid: m.pid, act: 'mr-detail' });
     }
     for (const r of byP('receipts', pid)) items.push({ date: r.date, ts: r._ts, id: r.id, icon: 'rupee', tone: 'blue', title: r.type === 'revenue' ? 'Client Payment' : 'Funds Received', sub: `${person(r.person).name}`, amount: r.amount, pid: r.pid, go: `#/person/${r.person}` });
     const wages = {};
     for (const p of byP('payments', pid)) {
       if (p.kind === 'salary') { const k = p.pid + p.date; (wages[k] ||= { date: p.date, ts: p._ts, pid: p.pid, n: 0, amount: 0, id: p.id }); wages[k].n++; wages[k].amount += p.amount; continue; }
+      if (p.kind === 'wages') { items.push({ date: p.date, ts: p._ts, id: p.id, icon: 'users', tone: 'purple', title: 'Daily Wages', sub: nWorkers(dayCrew(p).length), amount: -p.amount, pid: p.pid, go: `#/payment/${p.id}` }); continue; }
       const title = p.kind === 'supplier' ? 'Supplier Payment' : p.kind === 'advance' ? 'Salary Advance' : catName(p.cat);
       const sub = p.kind === 'supplier' ? supplier(p.sid).name : p.kind === 'advance' ? worker(p.wid).name : p.desc;
       items.push({ date: p.date, ts: p._ts, id: p.id, icon: p.kind === 'supplier' ? 'truck' : p.kind === 'advance' ? 'user' : p.cat === 'transport' ? 'truck' : 'receipt', tone: 'orange', title, sub, amount: -p.amount, pid: p.pid, go: `#/payment/${p.id}` });
@@ -249,7 +288,7 @@
 
   // ================= UI state & routing =================
   const ui = {
-    sitesTab: 'active', matGroup: 'All', matSite: '', matQuery: '', matSearch: false, matLimit: 30,
+    sitesTab: 'active', matGroup: 'All', matSite: '', matQuery: '', matSearch: false, matLimit: 30, matPick: '',
     finPeriod: 'month', finFrom: '2026-10-01', finTo: TODAY, finSite: '', fundsSite: 'P1', fundsPay: null,
     workersSite: '', workersQuery: '', reportTab: 'site', rp: 'all', rFrom: '', rTo: '', reportSite: 'P1', pnlSite: 'P4', expFilter: 'all', expLimit: 25,
     expPeriod: 'month', expSite: '', workerTab: 'att', workerMonth: TODAY.slice(0, 7), supTab: 'ledger', actLimit: 40,
@@ -265,7 +304,17 @@
   let depth = 0; let goingBack = false; let replacing = false;
   const go = (h) => { if (location.hash === h) render(); else location.hash = h; };
   const replaceTo = (h) => { replacing = true; location.replace(h); };
-  const back = () => { if (depth > 0) { goingBack = true; history.back(); } else replaceTo('#/home'); };
+  const back = () => { if (depth > 0) { goingBack = true; history.back(); } else replaceTo(/^#\/new\/material/.test(location.hash) ? '#/materials' : '#/home'); };
+  // Add Material sits on top of the materials list (the site's own list when opened from a site), so Save, Cancel and Back all return there
+  function openEntry(h) {
+    const r = route(); const m = h.match(/^#\/new\/(material|expense)(\?.*)?$/); if (!m) return go(h);
+    if (!/site=/.test(h)) { const pid = r.name === 'site' ? r.parts[1] : r.name === 'materials' && m[1] === 'material' ? ui.matSite : ''; if (pid) h += `${m[2] ? '&' : '?'}site=${pid}`; }
+    if (m[1] === 'material') {
+      if (r.name === 'site') history.replaceState(null, '', `#/site/${r.parts[1]}/materials`);
+      else if (r.name !== 'materials' && !['splash', 'login'].includes(r.name)) { ui.matSite = (h.match(/site=(\w+)/) || [])[1] || ''; history.pushState(null, '', '#/materials'); depth++; }
+    }
+    go(h);
+  }
 
   // hidden for now (kept in the code): Excel downloads, the More tab in the bottom bar, the Home menu button
   const SHOW_EXCEL = false; const SHOW_MORE = false; const SHOW_MENU = false;
@@ -303,33 +352,21 @@
   const field = (label, control, hint = '', cls = '') => `<label class="field ${cls}"><span class="lbl">${label}</span>${control}${hint ? `<span class="hint">${hint}</span>` : ''}</label>`;
   const inp = (name, type, val = '', attrs = '') => `<input name="${name}" type="${type}" value="${esc(val)}" ${attrs}>`;
 
+  // activity rows: what and who on the left, amount and site on the right, grouped under a heading for each day
   function actItem(a) {
-    const attrs = a.act ? `data-act="${a.act}" data-id="${a.id}"` : `data-go="${a.go}"`;
-    return `<button class="li" ${attrs}><span class="li-ic tone-${a.tone}">${icon(a.icon, 20)}</span>
-      <span class="li-main"><b>${esc(a.title)}</b><span>${esc(a.sub)}</span><span class="li-meta">${proj(a.pid) ? esc(proj(a.pid).name) + ' · ' : ''}${dShort(a.date)}${pendingTag(a.id)}</span></span>
-      <span class="li-amt ${a.amount > 0 ? 'pos' : ''}">${a.amount > 0 ? '+' : ''}${inr(Math.abs(a.amount))}</span></button>`;
+    const attrs = a.act ? `data-act="${a.act}" data-id="${a.id}"` : `data-go="${a.go}"`; const p = proj(a.pid);
+    return `<button class="ac" ${attrs}><span class="li-ic i-${a.icon}">${icon(a.icon, 16)}</span>
+      <span class="ac-l"><b>${esc(t(a.title))}</b><span>${esc(a.sub || '')}</span></span>
+      <span class="ac-r"><b class="${a.amount > 0 ? 'in' : ''}">${a.amount > 0 ? '+' : a.act ? '' : '−'}${inr(Math.abs(a.amount))}</b><span>${isPending(a.id) ? `<span class="act-pend" role="img" aria-label="${t('Pending sync')}" title="${t('Pending sync')}">${icon('cloudOff', 11)}</span> ` : ''}${p ? esc(p.name) : ''}</span></span></button>`;
+  }
+  const actDays = (items) => items.reduce((g, a) => { const l = g[g.length - 1]; if (l && l.date === a.date) l.items.push(a); else g.push({ date: a.date, items: [a] }); return g; }, []);
+  function actHead(g, totals) {
+    const day = g.date === TODAY ? t('Today') : g.date === addDays(TODAY, -1) ? t('Yesterday') : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(D(g.date)).getUTCDay()];
+    const inn = sum(g.items.filter((a) => a.amount > 0), (a) => a.amount); const out = -sum(g.items.filter((a) => a.amount < 0 && !a.act), /* a purchase is not a payment */ (a) => a.amount);
+    return `<div class="ac-day"><b>${day}</b><span>${g.date.slice(0, 4) === TODAY.slice(0, 4) ? dShort(g.date) : dFmt(g.date)}</span>${totals ? `<em>${inn ? `<i class="in">+${inr(inn)}</i>` : ''}${out ? `<i>−${inr(out)}</i>` : ''}</em>` : ''}</div>`;
   }
 
   // ---------- charts ----------
-  function areaChart(points, { budget = 0, h = 160, color = '#3FAE1A' } = {}) {
-    const W = 330, H = h, pl = 10, pr = 14, pt = 30, pb = 24; const n = points.length;
-    const max = Math.max(budget, ...points.map((p) => p.v), 1) * 1.04;
-    const x = (i) => pl + (n === 1 ? (W - pl - pr) / 2 : (i * (W - pl - pr)) / (n - 1));
-    const y = (v) => pt + (H - pt - pb) * (1 - v / max);
-    const line = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p.v).toFixed(1)}`).join(' ');
-    const area = `${line} L${x(n - 1).toFixed(1)} ${H - pb} L${x(0).toFixed(1)} ${H - pb}Z`;
-    const grid = [0.25, 0.5, 0.75, 1].map((g) => `<line x1="${pl}" x2="${W - pr}" y1="${y(max * g / 1.04)}" y2="${y(max * g / 1.04)}" stroke="#E6EBF5"/>`).join('');
-    const by = y(budget);
-    const last = points[n - 1];
-    return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Cumulative spend by month">
-      <defs><linearGradient id="ag" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".35"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
-      ${grid}${budget ? `<line x1="${pl}" x2="${W - pr}" y1="${by}" y2="${by}" stroke="#E5484D" stroke-dasharray="4 4"/><text x="${pl + 2}" y="${by - 5}" font-size="10" fill="#C2353A">Budget ${inrK(budget)}</text>` : ''}
-      <path d="${area}" fill="url(#ag)"/><path d="${line}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round"/>
-      ${points.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.v)}" r="${i === n - 1 ? 5 : 3.5}" fill="${i === n - 1 ? '#F6B94A' : color}" stroke="#fff" stroke-width="1.5"/>`).join('')}
-      ${points.map((p, i) => `<text x="${x(i)}" y="${H - 6}" font-size="10" text-anchor="middle" fill="#5B6787">${p.label}</text>`).join('')}
-      <g transform="translate(${Math.min(x(n - 1) - 34, W - 74)} ${Math.max(2, y(last.v) - 26)})"><rect width="64" height="18" rx="9" fill="#fff" stroke="#D5DCEA"/><text x="32" y="12.5" font-size="10" font-weight="700" text-anchor="middle" fill="#0F1B3D">${inrK(last.v)}</text></g>
-    </svg>`;
-  }
   function donut(parts, size = 128, th = 24) {
     const total = sum(parts, (p) => p.v) || 1; const r = (size - th) / 2; const c = 2 * Math.PI * r; let acc = 0;
     const segs = parts.filter((p) => p.v > 0).map((p) => { const len = (p.v / total) * c; const s = `<circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${p.color}" stroke-width="${th}" stroke-dasharray="${len} ${c - len}" stroke-dashoffset="${-acc}" transform="rotate(-90 ${size / 2} ${size / 2})"/>`; acc += len; return s; });
@@ -355,6 +392,18 @@
     el.innerHTML = `<div class="sheet-bg" data-act="close-sheet"></div><div class="sheet ${cls}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="grab"></div>${title ? `<div class="sheet-h"><h2>${title}</h2><button class="icon-btn" data-act="close-sheet" aria-label="Close">${icon('x')}</button></div>` : ''}<div class="sheet-body">${html}</div></div>`;
     app.appendChild(el);
     requestAnimationFrame(() => el.classList.add('in'));
+    focusFirst(el.querySelector('form'));
+  }
+  // An add / edit form opens with its first field to fill in already selected. Dates and dropdowns that already have a value
+  // (such as the site) are passed over, so the person can start typing straight away.
+  function focusFirst(f) {
+    if (!f) return;
+    const els = [...f.elements].filter((e) => /^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName) && !['hidden', 'file'].includes(e.type) && !e.disabled && e.offsetParent);
+    const el = els.find((e) => (e.tagName === 'SELECT' ? !e.value && e.name !== 'mgrp' : e.type !== 'date')) || els[0]; if (!el) return;
+    el.focus({ preventScroll: true });
+    if (el.type === 'number' && el.value) el.select(); // a suggested amount: typing replaces it
+    else if (/^(text|textarea)$/.test(el.type)) el.setSelectionRange(el.value.length, el.value.length);
+    const sc = el.closest('.scroll'); if (sc) { const r = el.getBoundingClientRect(); const b = sc.getBoundingClientRect(); if (r.top < b.top || r.bottom > b.bottom) el.scrollIntoView({ block: 'center' }); }
   }
   function closeSheet() { const s = document.getElementById('sheet'); if (s) s.remove(); }
   let toastT;
@@ -372,7 +421,7 @@
     splashTimer = setTimeout(() => { if (route().name === 'splash') replaceTo(sessionStorage.getItem('cf-unlocked') ? '#/home' : '#/login'); }, 2000);
     return {
       nav: false, html: `<div class="splash">
-      <div class="splash-top">${logo(112)}<div class="brand">Construct<span>Flow</span></div><div class="tag">${t('Build')} • ${t('Track')} • ${t('Grow')}</div></div>
+      <div class="splash-top">${logo(92)}<div class="brand">Construct<span>Flow</span></div><div class="tag">${t('Build')} • ${t('Track')} • ${t('Grow')}</div></div>
       <div class="splash-art">${splashPhoto()}${skyline()}</div>
       <div class="splash-bottom"><p class="splash-line">${t('Smart Construction Management at')} <span>${t('Your Fingertips')}</span></p>
       <div class="spinner" role="status" aria-label="Loading"></div><p class="muted-w">${t('Getting Started...')}</p></div></div>`,
@@ -394,139 +443,117 @@
   }
   function unlock() { sessionStorage.setItem('cf-unlocked', '1'); depth = 0; replaceTo('#/home'); }
 
-  // the same five actions, in the same order, on Home and inside every project
-  const quickRow = (pid) => { const q = pid ? `?site=${pid}` : ''; return `<div class="qa qa5 qa6" role="toolbar" aria-label="${t('Quick Actions')}">
-      <button data-go="#/new/site"><span class="qa-ic navy">${icon('sites', 22)}</span>${t('Add Site')}</button>
-      <button data-go="#/new/receipt${q}"><span class="qa-ic green">${icon('rupee', 22)}</span>${t('Receive Funds')}</button>
-      <button data-go="#/new/expense${q}"><span class="qa-ic blue">${icon('receipt', 22)}</span>${t('Add Expense')}</button>
-      <button data-go="#/new/material${q}"><span class="qa-ic orange">${icon('cart', 22)}</span>${t('Add Material')}</button>
-      <button data-act="${pid ? 'add-workers' : 'workers-pick'}"${pid ? ` data-site="${pid}"` : ''}><span class="qa-ic teal">${icon('hardhat', 20)}</span>${t('Add Workers')}</button>
-      <button data-act="wages-pick"${pid ? ` data-site="${pid}"` : ''}><span class="qa-ic purple">${icon('users', 22)}</span>${t('Wages')}</button></div>`; };
+  // one action: a small coloured icon and a short label (Home, the site page and the + menu)
+  const qaBtn = (attrs, ic, label) => `<button ${attrs}><span class="qa-ic i-${ic}">${icon(ic, 18)}</span><span>${t(label)}</span></button>`;
+  const quickRow = () => `<div class="qa qa-home" role="toolbar" aria-label="${t('Quick Actions')}">
+      ${qaBtn('data-go="#/new/site"', 'sites', 'Add Site')}${qaBtn('data-go="#/new/receipt"', 'rupee', 'Receive Funds')}${qaBtn('data-go="#/new/expense"', 'receipt', 'Add Expense')}
+      ${qaBtn('data-go="#/new/material"', 'cart', 'Add Material')}${qaBtn('data-act="workers-pick"', 'hardhat', 'Add Workers')}${qaBtn('data-act="wages-pick"', 'users', 'Wages')}</div>`;
   const siteQuickRow = (pid) => `<div class="qa qa-site" role="toolbar" aria-label="${t('Quick Actions')}">
-      <button data-go="#/new/expense?site=${pid}"><span class="qa-ic blue">${icon('receipt', 22)}</span>${t('Add Expense')}</button>
-      <button data-go="#/new/receipt?site=${pid}"><span class="qa-ic green">${icon('rupee', 22)}</span>${t('Add Income')}</button>
-      <button data-go="#/new/material?site=${pid}"><span class="qa-ic orange">${icon('cart', 22)}</span>${t('Add Material')}</button>
-      <button data-act="add-workers" data-site="${pid}"><span class="qa-ic teal">${icon('hardhat', 22)}</span>${t('Add Workers')}</button>
-      <button data-go="#/wages?site=${pid}"><span class="qa-ic purple">${icon('users', 22)}</span>${t('Wages')}</button></div>`;
+      ${qaBtn(`data-go="#/new/expense?site=${pid}"`, 'receipt', 'Add Expense')}${qaBtn(`data-go="#/new/receipt?site=${pid}"`, 'rupee', 'Add Income')}${qaBtn(`data-go="#/new/material?site=${pid}"`, 'cart', 'Add Material')}
+      ${qaBtn(`data-go="#/wages?site=${pid}"`, 'users', 'Wages')}${qaBtn(`data-go="#/new/expense?site=${pid}&cat=transport"`, 'truck', 'Equipment')}</div>`;
   const wface = (w, size = 44) => (w.photo ? `<img class="w-photo" src="${w.photo}" width="${size}" height="${size}" alt="" style="width:${size}px;height:${size}px">` : face(w.name, size));
-  const HOME_TILES = 9; // three rows of three; with more sites the last tile becomes "+N more"
+  const HOME_SITES = 10; // two columns; with more sites the last one becomes "+N more"
+  const HOME_ACTIVITY = 8;
   function vHome() {
     const notes = notifications().length;
-    const list = activeProjects().concat(db.projects.filter((p) => p.status === 'completed'));
-    const tile = (p) => {
-      const done = p.status === 'completed';
-      return `<button class="pgrid-card" data-go="#/site/${p.id}" aria-label="${esc(p.name)}, ${t(done ? 'Completed' : 'Active')}">${sitePhoto(p, { building: !done })}
-        <span class="pill ${done ? 'done' : 'act'}">${t(done ? 'Completed' : 'Active')}</span>
-        <span class="pgrid-ov"><b>${esc(p.name)}</b><span>${icon('pin', 12)} ${esc(p.location.split(',')[0])}</span></span></button>`;
-    };
+    const list = ['active', 'stopped', 'completed'].flatMap((st) => db.projects.filter((p) => p.status === st));
+    const more = list.length > HOME_SITES;
+    const row = (p) => `<button class="hs" data-go="#/site/${p.id}" aria-label="${esc(p.name)}, ${t(siteState(p)[0])}"><span class="hs-top">${siteIcon(p, 16)}<span class="hs-name"><b>${esc(p.name)}</b><small>${esc(p.location)}</small></span></span>
+          <span class="hs-st">${sitePill(p)}</span></button>`;
     return {
-      nav: 'home', html: `<div class="hdr hdr-home hdr-slim">
-        <div class="tb">${SHOW_MENU ? `<button class="icon-btn w" data-go="#/more" aria-label="Menu">${icon('menu')}</button>` : ''}<div class="tb-title"></div>
-        <div class="tb-actions"><span data-syncslot>${syncChip()}</span><button class="icon-btn w bell" data-go="#/notifications" aria-label="Notifications, ${notes} new">${icon('bell')}${notes ? `<span class="badge">${notes}</span>` : ''}</button></div></div>
-        <h1 class="hello">${t('Hello')}, Shijesh <span class="wave" aria-hidden="true">👋</span></h1><p class="sub-w">${t('Manage your construction business')}</p></div>
+      nav: 'home', html: `<header class="hdr"><div class="tb">${SHOW_MENU ? `<button class="icon-btn w" data-go="#/more" aria-label="Menu">${icon('menu')}</button>` : ''}<span class="hdr-logo">${logo(34)}</span>
+        <div class="tb-title"><h1>ConstructFlow</h1><p>${t('Hello')}, Shijesh</p></div>
+        <div class="tb-actions"><span data-syncslot>${syncChip()}</span><button class="icon-btn w bell" data-go="#/notifications" aria-label="Notifications, ${notes} new">${icon('bell')}${notes ? `<span class="badge">${notes}</span>` : ''}</button></div></div></header>
       <div class="body">
-        ${sectionHead(t('Projects'), `<button class="link" data-go="#/sites">${t('View All')} ${icon('chevron', 14)}</button>`)}
-        <div class="pgrid" aria-label="Projects">${list.slice(0, list.length > HOME_TILES ? HOME_TILES - 1 : HOME_TILES).map(tile).join('')}${list.length > HOME_TILES ? `<button class="pgrid-card pgrid-more" data-go="#/sites"><b>+${list.length - HOME_TILES + 1}</b><span>more projects</span></button>` : ''}</div>
-        ${sectionHead(t('Quick Actions'), `<button class="link" data-act="fab">${t('View All')} ${icon('chevron', 14)}</button>`)}
+        ${sectionHead(t('Sites'), `<button class="link" data-go="#/sites">${t('View All')} ${icon('chevron', 12)}</button>`)}
+        <div class="hs-grid" role="group" aria-label="${t('Sites')}">${list.slice(0, more ? HOME_SITES - 1 : HOME_SITES).map(row).join('')}${more ? `<button class="hs hs-more" data-go="#/sites"><span class="hs-ic">${icon('more', 15)}</span><b>+${list.length - HOME_SITES + 1} more</b></button>` : ''}</div>
+        ${sectionHead(t('Quick Actions'))}
         ${quickRow()}
-        ${sectionHead(t('Recent Activity'), `<button class="link" data-go="#/activity">${t('View All')}</button>`)}
-        <div class="card list">${activity(null, 5).map(actItem).join('')}</div>
+        ${sectionHead(t('Recent Activity'), `<button class="link" data-go="#/activity">${t('View All')} ${icon('chevron', 12)}</button>`)}
+        <div class="card list act-card">${actDays(activity(null, HOME_ACTIVITY)).map((g) => actHead(g) + g.items.map(actItem).join('')).join('')}</div>
       </div>`,
     };
   }
 
+  const sitePill = (p) => { const [label, cls] = siteState(p); return `<span class="pill ${cls}">${t(label)}</span>`; };
+  const progBar = (p) => `<span class="pbar ${siteState(p)[1]}"><i style="width:${siteProgress(p)}%"></i></span>`;
+  const progRow = (p) => `<span class="prog-row"><small>${t('Completion')}</small>${progBar(p)}<b>${siteProgress(p)}%</b></span>`;
   function siteCard(p) {
     const s = projectStats(p.id); const done = p.status === 'completed';
-    return `<button class="site-card" data-go="#/site/${p.id}"><span class="sc-img">${sitePhoto(p, { building: !done })}<span class="pill ${done ? 'done' : 'act'}">${t(done ? 'Completed' : 'Active')}</span></span>
-      <span class="sc-body"><b>${esc(p.name)}</b><span class="muted">${icon('pin', 14)} ${esc(p.location)}${p.area ? ` · ${num(p.area)} sq ft` : ''}</span>
-      <span class="row between sc-prog"><span>${t('Budget used')}</span><b class="${s.over ? 'neg' : ''}">${s.used}%</b></span>${bar(Math.min(100, s.used), s.over ? '#E5484D' : undefined)}
+    return `<button class="site-card" data-go="#/site/${p.id}"><span class="sc-top">${siteIcon(p, 17)}<span class="li-main"><b>${esc(p.name)}</b><span>${esc(p.location)}${p.area ? ` · ${num(p.area)} sq ft` : ''}</span></span>${sitePill(p)}</span>
+      ${progRow(p)}
+      <span class="sc-prog"><small>${t('Budget used')}</small>${bar(Math.min(100, s.used), s.over ? '#E5484D' : undefined, true)}<b class="${s.over ? 'neg' : ''}">${s.used}%</b></span>
       <span class="sc-nums"><span><small>${t('Budget')}</small><b>${inrK(p.budget)}</b></span><span><small>${t('Spent')}</small><b>${inrK(s.cost)}</b></span><span><small>${done ? t('Profit') : t('Available')}</small><b class="${done ? (pnl(p.id).profit >= 0 ? 'pos' : 'neg') : ''}">${inrK(done ? pnl(p.id).profit : s.available)}</b></span></span>
-      ${!done && s.over ? `<span class="warn">${icon('alert', 14)} Over budget by ${inr(-s.remaining)}</span>` : ''}${pendingTag(p.id)}</span></button>`;
+      ${!done && s.over ? `<span class="warn">${icon('alert', 12)} Over budget by ${inr(-s.remaining)}</span>` : ''}${pendingTag(p.id)}</button>`;
   }
   function vSites() {
-    const list = db.projects.filter((p) => ui.sitesTab === 'all' || (ui.sitesTab === 'active' ? p.status !== 'completed' : p.status === 'completed'));
+    const list = db.projects.filter((p) => ui.sitesTab === 'all' || p.status === ui.sitesTab);
     return {
       nav: 'sites', html: `${topbar(t('Sites'), { backBtn: false, actions: `<button class="icon-btn w" data-go="#/new/site" aria-label="${t('Add Site')}">${icon('plus')}</button>` })}
-      <div class="body">${chips('sites-tab', [['active', t('Active')], ['completed', t('Completed')], ['all', t('All')]], ui.sitesTab)}
+      <div class="body">${chips('sites-tab', [['active', t('On Going')], ['stopped', t('Stopped')], ['completed', t('Completed')], ['all', t('All')]], ui.sitesTab)}
       ${list.length ? list.map(siteCard).join('') : empty('No sites here yet.', 'sites')}</div>`,
     };
   }
 
   // ---------- project detail ----------
-  const SITE_TABS = [['overview', 'Overview'], ['docs', 'Documents'], ['materials', 'Materials'], ['expenses', 'Expenses'], ['funds', 'Funds'], ['labour', 'Members'], ['budget', 'Budget'], ['pnl', 'Profit & Loss']];
+  const SITE_TABS = [['overview', 'Overview'], ['gallery', 'Gallery'], ['docs', 'Documents'], ['expenses', 'Expenses'], ['materials', 'Materials'], ['funds', 'Funds'], ['labour', 'Workers'], ['budget', 'Budget'], ['pnl', 'Profit & Loss']];
   function vSite(id, tab = 'overview') {
     const p = proj(id); if (!p) return vNotFound();
-    const s = projectStats(id); const done = p.status === 'completed';
-    const body = { overview: siteOverview, docs: siteDocs, materials: siteMaterials, expenses: siteExpenses, funds: siteFunds, labour: siteLabour, budget: siteBudget, pnl: sitePnl }[tab] || siteOverview;
+    const s = projectStats(id);
+    const body = { overview: siteOverview, gallery: siteGallery, docs: siteDocs, materials: siteMaterials, expenses: siteExpenses, funds: siteFunds, labour: siteLabour, budget: siteBudget, pnl: sitePnl }[tab] || siteOverview;
     return {
-      nav: 'sites', html: `<div class="hero">${sitePhoto(p, { building: !done })}<div class="hero-bar"><button class="icon-btn glass" data-act="back" aria-label="Back">${icon('back')}</button><h1>${t('Project Details')}</h1><button class="icon-btn glass" data-act="site-menu" data-id="${id}" aria-label="Site options">${icon('more', 20)}</button></div>
-        <span class="pill ${done ? 'done' : 'act'} hero-pill">${t(done ? 'Completed' : 'Active')}</span></div>
-      <div class="body pull">
-        <div class="card pd-head"><h2>${esc(p.name)}</h2><p class="muted">${icon('pin', 14)} ${esc(p.location)}${p.area ? ` · ${num(p.area)} sq ft` : ''}</p>
-          <div class="pd-dates"><span>${icon('calendar', 18)}<span><small>${t('Start')}</small><b>${dFmt(p.start)}</b></span></span><span>${icon('calendar', 18)}<span><small>${t(done ? 'Completed on' : 'Expected')}</small><b>${dFmt(done ? p.actualEnd : p.expectedEnd)}</b></span></span></div>
-          <div class="pd-tiles"><span class="tile">${icon('target', 18)}<span><small>${t('Budget')}</small><b>${inr(p.budget)}</b></span></span><span class="tile">${icon('pie', 18)}<span><small>${t('Spent')}</small><b>${inr(s.cost)}</b></span></span></div>
-        </div>
+      nav: 'sites', html: `${topbar(esc(p.name), { sub: `${esc(p.location)}${p.area ? ` · ${num(p.area)} sq ft` : ''}`, actions: `<button class="icon-btn w" data-act="site-menu" data-id="${id}" aria-label="Site options">${icon('more', 20)}</button>` })}
+      <div class="body">
         <div class="card qa-card">${siteQuickRow(id)}</div>
         <div class="tabs" role="tablist">${SITE_TABS.map(([k, l]) => `<button role="tab" aria-selected="${k === tab}" class="${k === tab ? 'on' : ''}" data-act="site-tab" data-v="#/site/${id}/${k}">${t(l)}${k === 'docs' && DOCS.list(id).length ? ` <span class="tab-n">${DOCS.list(id).length}</span>` : ''}</button>`).join('')}</div>
         ${body(p, s)}
       </div>`,
     };
   }
-  function monthlyCumulative(pid) {
-    const p = proj(pid); const end = p.status === 'completed' ? p.actualEnd : TODAY;
-    const months = monthsBetween(p.start, end);
-    let acc = 0;
-    return months.map((m) => { const r = { from: m + '-01', to: m + '-31' }; acc += costs(pid, r).total; return { label: MONTHS[+m.slice(5) - 1], v: acc, key: m }; });
-  }
   function siteOverview(p, s) {
-    const pts = monthlyCumulative(p.id).slice(-8);
-    const cl = person(p.client);
-    return `${p.desc ? `<div class="card">${sectionHead(t('About this project'))}<p class="pre">${esc(p.desc)}</p></div>` : ''}<div class="card">${sectionHead('Spend to date')}${pts.length && pts[pts.length - 1].v ? areaChart(pts, { budget: p.budget }) : empty('No costs recorded yet.', 'trend')}</div>
+    const cl = person(p.client); const done = p.status === 'completed';
+    const cell = (ic, label, v) => `<div>${icon(ic, 15)}<span><small>${t(label)}</small><b>${v}</b></span></div>`;
+    const pays = byP('payments', p.id);
+    return `<div class="card so-card"><div class="so-top">${sitePill(p)}${progRow(p)}</div>
+        <div class="so-grid">${cell('calendar', 'Start Date', dFmt(p.start))}${cell('calendar', done ? 'Completed on' : 'Expected Completion', dFmt(done ? p.actualEnd : p.expectedEnd))}${cell('target', 'Budget', inr(p.budget))}${cell('rupee', 'Amount Spent', inr(s.cost))}</div></div>
+      <div class="card list exp-card">${sectionHead(t('Expenses'), `<button class="link" data-go="#/new/expense?site=${p.id}">${icon('plus', 13)} ${t('Add Expense')}</button>`)}
+        ${pays.slice(-5).reverse().map(expItem).join('') || empty('No expenses yet.', 'receipt')}
+        ${pays.length ? `<button class="more-row" data-act="site-tab" data-v="#/site/${p.id}/expenses">${t('Full expense history')} (${pays.length}) ${icon('chevron', 13)}</button>` : ''}</div>
       <div class="card">${kv([
-        ['Client', `<a href="#/person/${p.client}">${esc(cl.name)}</a>`],
-        cl.phone && [t('Client phone'), `<a href="tel:${esc(cl.phone.replace(/[^\d+]/g, ''))}">${esc(cl.phone)}</a>`],
-        (cl.address || cl.place) && [t('Client address'), `<span class="pre">${esc(cl.address || cl.place)}</span>`],
-        p.area && [t('Area (sq ft)'), `${num(p.area)} sq ft`],
         ['Funds received', inr(s.received)], ['Funds available', inr(s.available), 'hl'],
         ['Supplier dues', inr(s.supDue)], ['Wages due', inr(s.wageDue)],
         [t('Budget used'), `${s.used}% <span class="tag ${s.over ? 'bad' : 'good'}">${s.over ? t('Over budget') : t('Within budget')}</span>`],
+        ['Client', `<a href="#/person/${p.client}">${esc(cl.name)}</a>`],
+        cl.phone && [t('Client phone'), `<a href="tel:${esc(cl.phone.replace(/[^\d+]/g, ''))}">${esc(cl.phone)}</a>`],
+        (cl.address || cl.place) && [t('Client address'), `<span class="pre">${esc(cl.address || cl.place)}</span>`],
       ])}</div>
-      <button class="btn primary block" data-act="open-report" data-tab="site" data-site="${p.id}">${t('View Full Details')} ${icon('chevron', 18)}</button>`;
+      ${p.desc ? `<div class="card">${sectionHead(t('About this project'))}<p class="pre">${esc(p.desc)}</p></div>` : ''}
+      <button class="btn ghost block" data-act="open-report" data-tab="site" data-site="${p.id}">${t('View Full Details')} ${icon('chevron', 18)}</button>`;
   }
-  function siteMaterials(p) {
-    const recs = byP('materialReceipts', p.id);
-    const by = {};
-    for (const r of recs) for (const it of r.items) { (by[it.mat] ||= { qty: 0, amount: 0, unit: it.unit }); by[it.mat].qty += it.qty; by[it.mat].amount += it.amount; }
-    const rows = Object.entries(by).sort((a, b) => b[1].amount - a[1].amount);
-    return `<div class="card">${sectionHead('Materials used')}<table class="tbl"><thead><tr><th>Material</th><th class="r">Qty</th><th class="r">Amount</th></tr></thead><tbody>
-      ${rows.map(([m, v]) => `<tr><td>${esc(mat(m).short)}</td><td class="r">${qtyFmt(v.qty, v.unit)}</td><td class="r">${inr(v.amount)}</td></tr>`).join('')}
-      </tbody><tfoot><tr><td>Total</td><td></td><td class="r">${inr(sum(rows, ([, v]) => v.amount))}</td></tr></tfoot></table></div>
-      ${sectionHead('Latest receipts', `<button class="link" data-act="mat-site" data-v="${p.id}">${t('View All')}</button>`)}
-      <div class="card list">${recs.slice(-8).reverse().map(mrItem).join('') || empty('No materials yet.')}</div>
-      <button class="btn green block" data-go="#/new/material?site=${p.id}">${icon('plus', 20)} ${t('Add Material Receipt')}</button>`;
-  }
-  function payItem(pay) {
-    const who = pay.kind === 'supplier' ? supplier(pay.sid).name : pay.wid ? worker(pay.wid).name : pay.paidTo || '';
-    const title = pay.kind === 'supplier' ? 'Supplier payment' : pay.kind === 'salary' ? 'Wages' : pay.kind === 'advance' ? 'Advance' : catName(pay.cat);
-    return `<button class="li" data-go="#/payment/${pay.id}"><span class="li-ic tone-${pay.cat === 'labour' ? 'purple' : pay.kind === 'supplier' ? 'green' : 'orange'}">${icon(pay.cat === 'labour' ? 'users' : pay.kind === 'supplier' ? 'truck' : pay.cat === 'transport' ? 'truck' : 'receipt', 20)}</span>
-      <span class="li-main"><b>${esc(title)}${who ? ' – ' + esc(who) : ''}</b><span>${esc(pay.desc || '')}</span><span class="li-meta">${dFmt(pay.date)} · ${esc(pay.mode)} · ${fundNames(pay)}${pendingTag(pay.id)}</span></span><span class="li-amt">${inr(pay.amount)}</span></button>`;
+  const siteMaterials = (p) => matPanel(p.id);
+  // one payment: category, date, who was paid and the amount
+  function expItem(pay) {
+    const who = pay.kind === 'wages' ? nWorkers(dayCrew(pay).length) : pay.kind === 'supplier' ? supplier(pay.sid).name : pay.wid ? worker(pay.wid).name : pay.paidTo || '';
+    const ic = pay.cat === 'labour' ? 'users' : pay.kind === 'supplier' ? 'cart' : pay.cat === 'transport' ? 'truck' : 'receipt';
+    const what = pay.kind === 'supplier' ? '' : pay.kind === 'salary' || pay.kind === 'wages' ? 'Wages' : pay.kind === 'advance' ? 'Advance' : pay.desc || '';
+    return `<button class="li act" data-go="#/payment/${pay.id}"><span class="li-ic i-${ic}">${icon(ic, 15)}</span>
+      <span class="li-main"><b>${esc(catName(pay.cat))}</b><span>${[who && `${t('Paid to')} ${esc(who)}`, esc(what)].filter(Boolean).join(' · ')}</span></span>
+      <span class="li-amt">${inr(pay.amount)}<small>${isPending(pay.id) ? `<span class="act-pend" role="img" aria-label="${t('Pending sync')}" title="${t('Pending sync')}">${icon('cloudOff', 11)}</span> ` : ''}${dFmt(pay.date)}</small></span></button>`;
   }
   const shortName = (n) => { const w = n.split(' '); return w[0] === 'Dr.' ? `${w[0]} ${w[1]}` : w[0]; };
   const fundNames = (pay) => (pay.common ? t('Project fund') : (pay.funding || []).map((f) => esc(shortName(person(f.person).name))).join(', '));
-  function siteExpenses(p, s) {
+  function siteExpenses(p) {
     const f = ui.expFilter;
-    const pays = byP('payments', p.id).filter((x) => f === 'all' || (f === 'materials' ? x.cat === 'materials' : x.cat === f)).slice().reverse();
-    const c = s.costs;
-    return `<div class="cat-grid">${SEED.categories.map((ct) => `<div class="cat-t"><i style="background:${ct.color}"></i><small>${catName(ct.id)}</small><b>${inrK(c[ct.id])}</b></div>`).join('')}</div>
-      <p class="muted small">Costs incurred (materials received, wages earned, other expenses). The list below shows cash paid out.</p>
+    const pays = byP('payments', p.id).filter((x) => f === 'all' || x.cat === f).slice().reverse();
+    return `<div class="card exp-head"><span><small>${f === 'all' ? t('Total paid out') : catName(f)}</small><b>${inr(sum(pays, (x) => x.amount))}</b><small>${pays.length} ${pays.length === 1 ? t('entry') : t('entries')}</small></span>
+        <button class="btn green" data-go="#/new/expense?site=${p.id}">${icon('plus', 16)} ${t('Add Expense')}</button></div>
       ${chips('exp-filter', [['all', t('All')]].concat(SEED.categories.map((ct) => [ct.id, ct.id === 'transport' ? t('Equip. & Transport') : catName(ct.id)])), f)}
-      <div class="card list">${pays.slice(0, ui.expLimit).map(payItem).join('') || empty('No payments.')}</div>
-      ${pays.length > ui.expLimit ? `<button class="btn ghost block" data-act="exp-more">Show more (${pays.length - ui.expLimit})</button>` : ''}
-      <button class="btn green block" data-go="#/new/expense?site=${p.id}">${icon('plus', 20)} ${t('Add Expense')}</button>`;
+      <div class="card list">${pays.slice(0, ui.expLimit).map(expItem).join('') || empty('No expenses here yet.', 'receipt')}</div>
+      ${pays.length > ui.expLimit ? `<button class="btn ghost block" data-act="exp-more">Show more (${pays.length - ui.expLimit})</button>` : ''}`;
   }
   function personRow(pr, pid) {
     const f = personFunds(pr.id, pid);
-    return `<button class="li" data-go="#/person/${pr.id}">${face(pr.name, 40)}<span class="li-main"><b>${esc(pr.name)}</b><span>${esc(pr.role)} · ${t('Received')} ${inr(f.received)}</span>${bar(pct(f.used, f.received), '', true)}</span>
+    return `<button class="li" data-go="#/person/${pr.id}">${face(pr.name, 32)}<span class="li-main"><b>${esc(pr.name)}</b><span>${esc(pr.role)} · ${t('Received')} ${inr(f.received)}</span>${bar(pct(f.used, f.received), '', true)}</span>
       <span class="li-amt"><small>${t('Balance')}</small>${inr(f.balance)}</span></button>`;
   }
   function siteFunds(p, s) {
@@ -534,7 +561,7 @@
     const inc = rc.filter((x) => x.type === 'revenue'); const loans = rc.filter((x) => x.type !== 'revenue');
     const tab = ui.fundsTabPid === p.id && ui.fundsTab === 'loans' ? 'loans' : 'income';
     const clients = [...new Set(inc.map((x) => x.person))].map((id) => ({ pr: person(id), total: sum(inc.filter((x) => x.person === id), (x) => x.amount) })).sort((a, b) => b.total - a.total);
-    const incomeHtml = `<div class="card list">${clients.map(({ pr, total }) => `<div class="li static">${face(pr.name, 40)}<span class="li-main"><b>${esc(pr.name)}</b></span><span class="li-amt pos">${inr(total)}</span></div>`).join('') || empty('No client income yet.', 'rupee')}</div>`;
+    const incomeHtml = `<div class="card list">${clients.map(({ pr, total }) => `<div class="li static">${face(pr.name, 32)}<span class="li-main"><b>${esc(pr.name)}</b></span><span class="li-amt pos">${inr(total)}</span></div>`).join('') || empty('No client income yet.', 'rupee')}</div>`;
     const loansHtml = loans.length ? `<div class="loan-list">${loans.slice().reverse().map((r) => loanCard(r, p)).join('')}</div>` : `<div class="card">${empty('No loans or own money recorded.', 'rupee')}</div>`;
     return `<div class="card total-amt"><small>${t('Total Amount')}</small><b>${inr(s.received)}</b>
         <div class="ta-split"><span><i style="background:#2F6BFF"></i>${t('Client Income')}<b>${inr(s.revenue)}</b></span><span><i style="background:#4CC21F"></i>${t('Loans')}<b>${inr(s.investment)}</b></span></div>
@@ -550,35 +577,20 @@
   // one loan: who lent it, the notes, date and mode (no client details)
   function loanCard(r, p) {
     const pr = person(r.person);
-    return `<div class="card loan-card"><div class="lc-top">${face(pr.name, 40)}<span class="li-main"><b>${esc(pr.name)}</b><span>${esc(pr.role)}${pr.phone ? ` · ${esc(pr.phone)}` : ''}</span></span><span class="li-amt pos">${inr(r.amount)}</span></div>
+    return `<div class="card loan-card"><div class="lc-top">${face(pr.name, 32)}<span class="li-main"><b>${esc(pr.name)}</b><span>${esc(pr.role)}${pr.phone ? ` · ${esc(pr.phone)}` : ''}</span></span><span class="li-amt pos">${inr(r.amount)}</span></div>
       ${kv([[t('Notes'), `<span class="pre">${esc(r.note || '—')}</span>`], [t('Date'), dFmt(r.date)], [t('Payment mode'), `${esc(r.mode)}${r.ref && r.ref !== r.note ? ` · ${esc(r.ref)}` : ''}`]])}${pendingTag(r.id)}</div>`;
   }
   function siteLabour(p) {
-    const done = p.status === 'completed'; const last = done ? p.actualEnd : TODAY;
-    const date = ui.memPid === p.id && ui.memDate ? ui.memDate : last;
-    const crew = crewOn(p.id, date); const w = wageTotals(p.id);
-    const rows = crew.map((wk) => ({ wk, a: attOn(wk.id, p.id, date), l: workerLedger(wk.id, p.id) }));
-    const cnt = (st) => rows.filter((r) => (st ? r.a && r.a.status === st : !r.a)).length;
-    const dayPay = sum(rows, (r) => (r.a ? r.a.wage : 0));
-    const label = date === TODAY ? `${t('Today')}, ${dShort(date)}` : dFmt(date);
-    return `<div class="card mem-head">
-        <div class="mem-date"><button class="icon-btn" data-act="mem-day" data-pid="${p.id}" data-d="${date}" data-v="-1" aria-label="Previous day" ${date <= p.start ? 'disabled' : ''}>${icon('back', 18)}</button>
-          <label class="mem-dl">${icon('calendar', 16)}<b>${label}</b><input type="date" value="${date}" min="${p.start}" max="${last}" data-memdate="${p.id}" aria-label="Attendance date"></label>
-          <button class="icon-btn flip" data-act="mem-day" data-pid="${p.id}" data-d="${date}" data-v="1" aria-label="Next day" ${date >= last ? 'disabled' : ''}>${icon('back', 18)}</button></div>
-        <div class="mem-sum"><span class="ok"><b>${cnt('present') + cnt('half')}</b>${t('Present')}</span><span class="ab"><b>${cnt('absent')}</b>${t('Absent')}</span><span class="nm"><b>${cnt('')}</b>${t('Not marked')}</span><span class="pay"><b>${inrK(dayPay)}</b>Day's wages</span></div>
-        ${!done && cnt('') ? `<button class="mini-btn" data-act="mem-all" data-pid="${p.id}" data-d="${date}">${icon('check', 14)} ${t('Mark all present')}</button>` : ''}</div>
-      ${sectionHead(`${t('Members')} <span class="muted small">${crew.length}</span>`, `<span class="muted small">${t('Pay')}</span>`)}
-      <div class="card mem-list">${rows.map(({ wk, a, l }) => {
-        const st = a ? a.status : ''; const amt = a ? a.wage : wk.wage;
-        return `<div class="mem-row">
-          <button class="mem-who" data-go="#/worker/${wk.id}">${wface(wk, 44)}<span><b>${esc(wk.name)}</b><small>${esc(wk.trade)}${st === 'half' ? ' · ' + t('Half day') : ''}</small></span></button>
-          <div class="pa" role="group" aria-label="Attendance for ${esc(wk.name)}">
-            <button class="p${st === 'present' ? ' on' : ''}" data-act="mem-mark" data-pid="${p.id}" data-d="${date}" data-w="${wk.id}" data-v="present" aria-pressed="${st === 'present'}" ${done ? 'disabled' : ''}>${t('Present')}</button>
-            <button class="a${st === 'absent' ? ' on' : ''}" data-act="mem-mark" data-pid="${p.id}" data-d="${date}" data-w="${wk.id}" data-v="absent" aria-pressed="${st === 'absent'}" ${done ? 'disabled' : ''}>${t('Absent')}</button></div>
-          <div class="mem-amt ${st === 'absent' ? 'zero' : st ? 'earned' : 'rate'}"><b>${inr(amt)}</b><small>${st ? (st === 'absent' ? 'no pay' : 'for the day') : 'per day'}</small>${l.due > 0 ? `<small class="due">Due ${inrK(l.due)}</small>` : ''}</div></div>`;
-      }).join('') || empty('No members assigned to this site on this day.', 'users')}</div>
-      <div class="two"><div class="stat-card"><small>Wages earned</small><b>${inrK(w.earned)}</b><span>Paid ${inrK(w.paid)}</span></div><div class="stat-card orange"><small>${t('Wages due')}</small><b>${inr(w.due)}</b><span>${t('Advance balance')} ${inr(w.advBal)}</span></div></div>
-      ${done ? '' : `<button class="btn primary block" data-go="#/new/worker-payment?site=${p.id}">${icon('rupee', 18)} ${t('Pay Worker')}</button>`}`;
+    const done = p.status === 'completed'; const crew = crewOn(p.id, done ? p.actualEnd : TODAY); const w = wageTotals(p.id);
+    const days = wageDays(p.id); const LIMIT = 7; const shown = ui.wgAll === p.id ? days : days.slice(0, LIMIT);
+    return `${sectionHead(`${t('Workers on this site')} <span class="muted small">${crew.length}</span>`, p.status === 'active' ? `<button class="link" data-act="add-workers" data-site="${p.id}">${icon('plus', 13)} ${t('Add Workers')}</button>` : '')}
+      <div class="card list">${crew.map((wk) => { const l = workerLedger(wk.id, p.id);
+        return `<button class="li act" data-go="#/worker/${wk.id}">${wface(wk, 30)}<span class="li-main"><b>${esc(wk.name)}</b><span>${esc(wk.trade)}${wk.phone ? ' · ' + esc(wk.phone) : ''}</span></span>
+          <span class="li-amt day-n">${num(l.days, 1)}<small>${t('days worked')}</small></span></button>`; }).join('') || empty('No workers on this site yet. Tap Add Workers.', 'users')}</div>
+      ${sectionHead(t('Daily Wages'), done ? '' : `<button class="link" data-go="#/wages?site=${p.id}">${icon('plus', 13)} ${t('Enter Wages')}</button>`)}
+      <div class="card list">${shown.map((d) => `<button class="li act" data-go="#/wages?site=${p.id}&date=${d.date}"><span class="li-ic i-users">${icon('users', 15)}</span><span class="li-main"><b>${dFmt(d.date)}</b><span>${nWorkers(d.n)}${d.shot ? ` · ${icon('image', 12)} ${t('Screenshot')}` : ''}</span></span><span class="li-amt">${inr(d.amount)}${d.ids.some(isPending) ? `<small class="act-pend" title="${t('Pending sync')}">${icon('cloudOff', 11)}</small>` : ''}</span></button>`).join('') || empty('No wages entered yet.', 'rupee')}
+        ${days.length > shown.length ? `<button class="more-row" data-act="wg-all" data-pid="${p.id}">${t('Show all')} (${days.length})</button>` : ''}</div>
+      <div class="card">${kv([[t('Total wages'), inr(costs(p.id).labour), 'tot'], w.due > 0 && [t('Wages due'), inr(w.due)], w.advBal > 0 && [t('Advance balance'), inr(w.advBal)]].filter(Boolean))}</div>`;
   }
   const statusPill = (a) => (!a ? `<span class="spill nm"><i></i>${t('Not marked')}</span>` : a.status === 'present' ? `<span class="spill ok"><i></i>${t('Present')}</span>` : a.status === 'half' ? `<span class="spill half"><i></i>${t('Half day')}</span>` : `<span class="spill ab"><i></i>${t('Absent')}</span>`);
   function siteBudget(p, s) {
@@ -612,33 +624,46 @@
   }
 
   // ---------- materials ----------
-  function mrItem(r) {
+  const MAT_GROUPS = ['Cement', 'Sand', 'Metal', 'Steel', 'Bricks', 'Tiles', 'Wood', 'Other'];
+  function mrItem(r, showSite) {
     const it = r.items[0]; const m = mat(it.mat);
-    return `<button class="mat-card" data-act="mr-detail" data-id="${r.id}">${matImg(m.group, m.id)}<span class="mc-main"><b>${esc(m.short)}</b><span>${qtyFmt(it.qty, it.unit)}</span><span class="li-meta">${icon('clock', 12)} ${dFmt(r.date)} · ${esc(proj(r.pid)?.name || '')}${pendingTag(r.id)}</span></span><span class="mc-amt">${inr(r.amount)}${icon('chevron', 16)}</span></button>`;
+    return `<button class="li act" data-act="mr-detail" data-id="${r.id}"><span class="li-main"><b>${esc(m.short)}${it.qty ? ` <i>${qtyFmt(it.qty, it.unit)}</i>` : ''}</b><span>${dShort(r.date)}${showSite ? ' · ' + esc(proj(r.pid)?.name || '') : ''}${r.sid === NO_SUP.id ? '' : ' · ' + esc(supplier(r.sid).name)}</span></span>
+      <span class="li-amt">${inr(r.amount)}${isPending(r.id) ? `<small class="act-pend" title="${t('Pending sync')}">${icon('cloudOff', 11)}</small>` : ''}${payPill(r)}</span></button>`;
+  }
+  // the materials list: totals, Top Materials and receipts on one page. Used for all sites and inside one site.
+  function matPanel(pid) {
+    const all = byP('materialReceipts', pid || null); const by = {};
+    for (const r of all) { const it = r.items[0]; const x = (by[it.mat] ||= { id: it.mat, qty: 0, unit: it.unit, amount: 0, qAmt: 0, n: 0, last: '', due: 0, sups: new Set() }); x.amount += r.amount; x.n++; x.due += receiptDue(r); if (it.qty) { x.qty += it.qty; x.qAmt += r.amount; } if (r.date > x.last) x.last = r.date; if (r.sid !== NO_SUP.id) x.sups.add(supplier(r.sid).name); }
+    const top = Object.values(by).sort((a, b) => b.amount - a.amount).slice(0, 5);
+    const pick = by[ui.matPick] ? ui.matPick : ''; const q = ui.matQuery.trim().toLowerCase();
+    const list = all.filter((r) => { const m = mat(r.items[0].mat); return (pick ? m.id === pick : ui.matGroup === 'All' || m.group === ui.matGroup) && (!q || [m.name, supplier(r.sid).name, r.invoice, proj(r.pid)?.name].join(' ').toLowerCase().includes(q)); }).slice().reverse();
+    const total = sum(all, (r) => r.amount); const due = sum(all, receiptDue);
+    const used = new Set(all.map((r) => mat(r.items[0].mat).group));
+    const topRow = (x) => { const on = pick === x.id; const u = x.unit === 'Bags' ? 'bag' : x.unit === 'Nos' ? 'no' : x.unit;
+      return `<button class="tm-row${on ? ' on' : ''}" data-act="mat-top" data-v="${x.id}" aria-expanded="${on}"><b>${esc(mat(x.id).short)}</b><span>${x.qty ? qtyFmt(x.qty, x.unit) : ''}</span><strong>${inr(x.amount)}</strong>${icon('chevron', 13)}</button>
+        ${on ? `<div class="tm-info"><span><small>${t('Average rate')}</small><b>${x.qty ? `${inr(Math.round((x.qAmt / x.qty) * 100) / 100)}/${u}` : '—'}</b></span><span><small>${t('Purchases')}</small><b>${x.n}</b></span><span><small>${t('Last bought')}</small><b>${dFmt(x.last)}</b></span><span><small>${t('Unpaid')}</small><b class="${x.due > 0 ? 'neg' : ''}">${inr(x.due)}</b></span><span class="wide"><small>${t('Supplier')}</small><b>${esc([...x.sups].join(', ') || '—')}</b></span></div>` : ''}`; };
+    return `<div class="mat-sum"><span><small>${t('Purchases')}</small><b>${inr(total)}</b></span><span><small>${t('Paid')}</small><b>${inr(total - due)}</b></span><span><small>${t('Unpaid')}</small><b class="${due > 0 ? 'neg' : ''}">${inr(due)}</b></span></div>
+      ${top.length ? `<div class="card tm-card">${sectionHead(t('Top Materials'))}${top.map(topRow).join('')}</div>` : ''}
+      ${sectionHead(`${pick ? esc(mat(pick).short) : t('Material receipts')} <span class="muted small">${list.length}</span>`, `${pick ? `<button class="link" data-act="mat-top" data-v="${pick}">${t('Show all')}</button>` : ''}<button class="icon-btn" data-act="mat-search" aria-label="${t('Search')}">${icon('search', 16)}</button>`)}
+      ${ui.matSearch || q ? `<label class="search">${icon('search', 16)}<input type="search" data-bind="matQuery" value="${esc(ui.matQuery)}" placeholder="Material, supplier, invoice…" aria-label="Search materials"></label>` : ''}
+      ${pick || used.size < 2 ? '' : chips('mat-group', [['All', t('All')]].concat(MAT_GROUPS.filter((g) => used.has(g)).map((g) => [g, t(g)])), ui.matGroup)}
+      <div class="card list">${list.slice(0, ui.matLimit).map((r) => mrItem(r, !pid)).join('') || empty(all.length ? 'No material receipts match.' : 'No materials yet.')}</div>
+      ${list.length > ui.matLimit ? `<button class="btn ghost block" data-act="mat-more">Show more (${list.length - ui.matLimit})</button>` : ''}`;
   }
   function vMaterials() {
-    const groups = [['All', t('All')], ['Cement', t('Cement')], ['Sand', t('Sand')], ['Steel', t('Steel')], ['Bricks', t('Bricks')], ['Metal', t('Metal')], ['Tiles', t('Tiles')], ['Wood', t('Wood')]].concat(SEED.materials.some((m) => m.group === 'Other') ? [['Other', t('Other')]] : []);
-    const q = ui.matQuery.trim().toLowerCase();
-    const list = db.materialReceipts.filter((r) => (!ui.matSite || r.pid === ui.matSite) && (ui.matGroup === 'All' || mat(r.items[0].mat).group === ui.matGroup)
-      && (!q || [mat(r.items[0].mat).name, supplier(r.sid).name, r.invoice, proj(r.pid)?.name].join(' ').toLowerCase().includes(q))).slice().reverse();
-    const units = [...new Set(list.map((r) => r.items[0].unit))];
-    const qty = units.length === 1 ? sum(list, (r) => r.items[0].qty) : null;
     return {
-      nav: 'more', html: `${topbar(t('Materials'), { actions: `<button class="icon-btn w" data-act="mat-search" aria-label="${t('Search')}">${icon('search')}</button>` })}
-      <div class="body">${ui.matSearch || q ? `<label class="search">${icon('search', 18)}<input type="search" data-bind="matQuery" value="${esc(ui.matQuery)}" placeholder="Material, supplier, invoice…" aria-label="Search materials"></label>` : ''}
-      ${chips('mat-group', groups, ui.matGroup)}
-      <div class="row between filter-row">${sel('matSite', siteOptions(true), ui.matSite, 'data-bind="matSite" aria-label="Filter by site" class="mini"')}<span class="muted small">${list.length} receipts · ${inr(sum(list, (r) => r.amount))}${qty !== null ? ' · ' + qtyFmt(qty, units[0]) : ''}</span></div>
-      <div class="mat-list">${list.slice(0, ui.matLimit).map(mrItem).join('') || empty('No material receipts match.')}</div>
-      ${list.length > ui.matLimit ? `<button class="btn ghost block" data-act="mat-more">Show more (${list.length - ui.matLimit})</button>` : ''}
-      <div class="sticky-cta"><button class="btn green block" data-go="#/new/material${ui.matSite ? '?site=' + ui.matSite : ''}">${icon('plus', 20)} ${t('Add Material Receipt')}</button></div></div>`,
+      nav: 'more', html: `${topbar(t('Materials'))}
+      <div class="body"><div class="row between filter-row">${sel('matSite', siteOptions(true), ui.matSite, 'data-bind="matSite" aria-label="Filter by site" class="mini"')}<button class="btn green" data-go="#/new/material${ui.matSite ? '?site=' + ui.matSite : ''}">${icon('plus', 16)} ${t('Add Material')}</button></div>
+      ${matPanel(ui.matSite)}</div>`,
     };
   }
   function mrDetail(id) {
     const r = db.materialReceipts.find((x) => x.id === id); if (!r) return;
-    const it = r.items[0]; const m = mat(it.mat);
-    openSheet(`<div class="row gap12">${matImg(m.group, m.id)}<div><b class="big">${esc(m.name)}</b><p class="muted">${qtyFmt(it.qty, it.unit)} @ ${inr(it.rate)}/${it.unit === 'Nos' ? 'no' : it.unit === 'Bags' ? 'bag' : it.unit}</p></div></div>
-      ${kv([[t('Site'), `<a href="#/site/${r.pid}/materials">${esc(proj(r.pid).name)}</a>`], [t('Supplier'), `<a href="#/supplier/${r.sid}">${esc(supplier(r.sid).name)}</a>`], [t('Date'), dFmt(r.date)], ['Invoice no.', esc(r.invoice || '—')], ['Vehicle', esc(r.vehicle || '—')], [t('Amount'), inr(r.amount), 'tot']])}
-      ${r.attachment ? `<img class="att" src="${r.attachment}" alt="Attached bill">` : `<p class="muted small">${icon('image', 14)} No bill photo attached.</p>`}${pendingTag(r.id)}`, { title: 'Material receipt' });
+    const it = r.items[0]; const m = mat(it.mat); const due = receiptDue(r); const none = r.sid === NO_SUP.id;
+    openSheet(`<div class="row between"><b class="big">${esc(m.name)}</b>${payPill(r)}</div>
+      ${kv([[t('Category'), t(m.group)], it.qty && [t('Quantity'), qtyFmt(it.qty, it.unit)], it.rate && [t('Rate'), inr(it.rate)], [t('Site'), `<a href="#/site/${r.pid}/materials">${esc(proj(r.pid).name)}</a>`], [t('Supplier'), none ? '—' : `<a href="#/supplier/${r.sid}">${esc(supplier(r.sid).name)}</a>`], [t('Date'), dFmt(r.date)], [t('Invoice no.'), esc(r.invoice || '—')], r.vehicle && ['Vehicle', esc(r.vehicle)], due > 0 && [t('Unpaid'), `<span class="neg">${inr(due)}</span>`], [t('Total amount'), inr(r.amount), 'tot']])}
+      ${r.attachment ? `<button class="att-btn" data-act="bill-open" data-id="${r.id}" aria-label="Open the bill photo"><img class="att" src="${r.attachment}" alt="Attached bill"></button>` : `<p class="muted small">${icon('image', 14)} No bill photo attached.</p>`}
+      ${due > 0 ? `<button class="btn green block" data-go="#/new/supplier-payment?supplier=${r.sid}&site=${r.pid}">${icon('rupee', 16)} ${t('Pay Supplier')}</button>` : ''}${pendingTag(r.id)}`, { title: 'Material receipt' });
   }
 
   // ---------- finance ----------
@@ -695,7 +720,7 @@
   }
   function vPayment(id) {
     const p = db.payments.find((x) => x.id === id); if (!p) return vNotFound();
-    const kindL = { supplier: 'Supplier payment', salary: 'Wages', advance: 'Salary advance', expense: 'Expense' }[p.kind];
+    const kindL = { supplier: 'Supplier payment', salary: 'Wages', wages: 'Daily Wages', advance: 'Salary advance', expense: 'Expense' }[p.kind]; const crew = p.kind === 'wages' ? dayCrew(p) : [];
     return {
       nav: 'more', html: `${topbar(kindL)}<div class="body"><div class="card"><div class="pay-amt">${inr(p.amount)}</div><p class="muted center">${esc(p.desc || '')}</p>
       ${kv([[t('Site'), `<a href="#/site/${p.pid}/expenses">${esc(proj(p.pid).name)}</a>`], [t('Date'), dFmt(p.date)], [t('Category'), catName(p.cat)],
@@ -706,10 +731,12 @@
         p.wid ? [t('Worker'), `<a href="#/worker/${p.wid}">${esc(worker(p.wid).name)}</a>`] : null,
         [t('Payment mode'), esc(p.mode)], p.ref ? ['Reference', esc(p.ref)] : null, p.paidBy && !p.common ? [t('Paid by'), esc(person(p.paidBy).name)] : null,
         p.common ? [t('Paid from'), t('Common project fund')] : null])}${pendingTag(p.id)}</div>
+      ${crew.length ? `<div class="card list">${sectionHead(`${t('Workers')} <span class="muted small">${crew.length}</span>`)}${crew.map((a) => { const w = worker(a.wid); return `<button class="li act" data-go="#/worker/${w.id}">${wface(w, 30)}<span class="li-main"><b>${esc(w.name)}</b><span>${esc(w.trade)}</span></span>${a.amt ? `<span class="li-amt">${inr(a.amt)}</span>` : ''}</button>`; }).join('')}</div>
+        <button class="btn ghost block" data-go="#/wages?site=${p.pid}&date=${p.date}">${icon('edit', 16)} ${t('Edit wages')}</button>` : ''}
       ${p.common ? '' : `<div class="card">${sectionHead(t('Whose Fund'), `<button class="link" data-act="edit-alloc" data-id="${p.id}">${icon('edit', 14)} Edit</button>`)}
         ${(p.funding || []).map((f, i) => `<div class="alloc-r"><i style="background:${SPLIT_COLORS[i % SPLIT_COLORS.length]}"></i><span>${esc(person(f.person).name)}</span><b>${inr(f.amount)}</b><em>${pct(f.amount, p.amount)}%</em></div>`).join('')}
         ${p.paidBy && !(p.funding || []).some((f) => f.person === p.paidBy) ? `<p class="note">${icon('info', 14)} Paid by ${esc(person(p.paidBy).name)} using another person's fund.</p>` : ''}</div>`}
-      ${p.attachment ? `<div class="card"><img class="att" src="${p.attachment}" alt="Attached receipt"></div>` : ''}</div>`,
+      ${p.attachment ? `<div class="card">${p.kind === 'wages' ? sectionHead(t('GPay screenshot')) : ''}<button class="att-btn" data-act="pay-shot" data-id="${p.id}" aria-label="Open the attached photo"><img class="att" src="${p.attachment}" alt="Attached photo"></button></div>` : ''}</div>`,
     };
   }
 
@@ -728,7 +755,7 @@
         <div class="ws g"><span class="ws-ic green">${icon('check', 22)}</span><b>${present}</b><small>${t('Present')}</small></div>
         <div class="ws o"><span class="ws-ic orange">${icon('clock', 22)}</span><b>${absent + nm}</b><small>${t('Absent')}${nm ? ` / ${t('Not marked')}` : ''}</small></div></div>
       <label class="search">${icon('search', 18)}<input type="search" data-bind="workersQuery" value="${esc(ui.workersQuery)}" placeholder="Search workers" aria-label="Search workers"></label>
-      <div class="card list">${list.map((w, i) => `<button class="li" data-go="#/worker/${w.id}">${wface(w, 46)}<span class="li-main"><b>${esc(w.name)}</b><span>${t('Daily Wage')}: ${inr(w.wage)}</span><span class="li-meta">${esc(w.trade)} · ${currentSite(w.id) ? esc(proj(currentSite(w.id)).name) : 'Not assigned'}${pendingTag(w.id)}</span></span>${currentSite(w.id) ? statusPill(statuses[i]) : ''}</button>`).join('') || empty('No workers found.', 'users')}</div>
+      <div class="card list">${list.map((w, i) => `<button class="li" data-go="#/worker/${w.id}">${wface(w, 32)}<span class="li-main"><b>${esc(w.name)}</b><span>${t('Daily Wage')}: ${inr(w.wage)}</span><span class="li-meta">${esc(w.trade)} · ${currentSite(w.id) ? esc(proj(currentSite(w.id)).name) : 'Not assigned'}${pendingTag(w.id)}</span></span>${currentSite(w.id) ? statusPill(statuses[i]) : ''}</button>`).join('') || empty('No workers found.', 'users')}</div>
       ${site ? `<div class="sticky-cta"><button class="btn primary block" data-go="#/wages?site=${site}">${icon('users', 18)} ${t('Wages')} – ${esc(proj(site).name)}</button></div>` : ''}</div>`,
     };
   }
@@ -746,14 +773,14 @@
     const adj = db.adjustments.filter((a) => a.wid === id);
     return {
       nav: 'more', html: `${topbar(t('Worker'))}<div class="body">
-      <div class="card w-head"><label class="w-photo-edit" title="${w.photo ? 'Change photo' : 'Add photo'}">${wface(w, 64)}<span class="wpe-ic">${icon('camera', 14)}</span><input type="file" accept="image/*" data-wphoto="${w.id}" aria-label="${w.photo ? 'Change photo' : 'Add photo'}"></label><div><h2>${esc(w.name)}</h2><p class="muted">${esc(w.trade)} · ${inr(w.wage)}/day</p><p class="muted small">${icon('pin', 12)} ${esc(w.from || '')} · Joined ${dFmt(w.joined)}</p>
+      <div class="card w-head"><label class="w-photo-edit" title="${w.photo ? 'Change photo' : 'Add photo'}">${wface(w, 48)}<span class="wpe-ic">${icon('camera', 14)}</span><input type="file" accept="image/*" data-wphoto="${w.id}" aria-label="${w.photo ? 'Change photo' : 'Add photo'}"></label><div><h2>${esc(w.name)}</h2><p class="muted">${esc(w.trade)} · ${inr(w.wage)}/day</p><p class="muted small">${icon('pin', 12)} ${esc(w.from || '')} · Joined ${dFmt(w.joined)}</p>
         <p class="small">${cs ? `Working at <a href="#/site/${cs}/labour">${esc(proj(cs).name)}</a>` : 'Not assigned to a site'}</p></div>
         ${w.phone ? `<a class="icon-btn call" href="tel:${w.phone.replace(/\s/g, '')}" aria-label="Call ${esc(w.name)}">${icon('phone', 18)}</a>` : ''}</div>
       <div class="grid3"><div class="mini-s"><small>Days worked</small><b>${num(all.days, 1)}</b></div><div class="mini-s"><small>${t('Earned')}</small><b>${inrK(all.earned)}</b></div><div class="mini-s"><small>${t('Paid')}</small><b>${inrK(all.salary + all.advances)}</b></div>
         <div class="mini-s"><small>${t('Advance')} given</small><b>${inr(all.advances)}</b></div><div class="mini-s o"><small>${t('Advance balance')}</small><b>${inr(all.advBal)}</b></div><div class="mini-s r"><small>${t('Wages due')}</small><b>${inr(all.due)}</b></div></div>
-      <div class="two">${cs ? `<button class="btn primary" data-go="#/new/worker-payment?worker=${id}&kind=salary">${t('Pay Worker')}</button><button class="btn ghost" data-go="#/new/worker-payment?worker=${id}&kind=advance">Give ${t('Advance')}</button>` : ''}</div>
+      <div class="${all.due > 0 ? 'two' : ''}">${cs ? `${all.due > 0 ? `<button class="btn primary" data-go="#/new/worker-payment?worker=${id}&kind=salary">${t('Pay Worker')}</button>` : ''}<button class="btn ghost${all.due > 0 ? '' : ' block'}" data-go="#/new/worker-payment?worker=${id}&kind=advance">Give ${t('Advance')}</button>` : ''}</div>
       ${chips('worker-tab', [['att', 'Attendance'], ['pay', 'Payments']], ui.workerTab)}
-      ${ui.workerTab === 'att' ? `<div class="card"><div class="row between">${sel('workerMonth', months.map((x) => [x, mLabel(x)]), m, 'data-bind="workerMonth" class="mini" aria-label="Month"')}<span class="small muted">${num(sum(att, (a) => (a.status === 'present' ? 1 : a.status === 'half' ? 0.5 : 0)), 1)} days · ${inr(sum(att, (a) => a.wage))}</span></div>
+      ${ui.workerTab === 'att' ? `<div class="card"><div class="row between">${sel('workerMonth', months.map((x) => [x, mLabel(x)]), m, 'data-bind="workerMonth" class="mini" aria-label="Month"')}<span class="small muted">${num(sum(att, (a) => (a.status === 'present' ? 1 : a.status === 'half' ? 0.5 : 0)), 1)} days · ${inr(sum(att, (a) => a.wage + (a.amt || 0)))}</span></div>${att.some((a) => a.day && !a.amt) ? `<p class="hint">${t('Some days were paid as one total for the group, so no amount is shown for this worker.')}</p>` : ''}
         <div class="cal-h">${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((x) => `<span>${x}</span>`).join('')}</div><div class="cal">${cells.join('')}</div>
         <div class="cal-legend"><span><i class="present"></i>${t('Present')}</span><span><i class="half"></i>${t('Half day')}</span><span><i class="absent"></i>${t('Absent')}</span><span><i class="off"></i>Holiday/Sunday</span></div></div>`
         : `<div class="card list">${pays.map((p) => `<button class="li" data-go="#/payment/${p.id}"><span class="li-ic tone-${p.kind === 'advance' ? 'orange' : 'purple'}">${icon(p.kind === 'advance' ? 'wallet' : 'rupee', 18)}</span><span class="li-main"><b>${p.kind === 'advance' ? 'Advance' : 'Wages'}</b><span>${esc(p.desc)}</span><span class="li-meta">${dFmt(p.date)} · ${esc(proj(p.pid).name)}${pendingTag(p.id)}</span></span><span class="li-amt">${inr(p.amount)}</span></button>`).join('')}
@@ -775,7 +802,7 @@
   function vSupplier(id) {
     const s = db.suppliers.find((x) => x.id === id); if (!s) return vNotFound();
     const bills = db.materialReceipts.filter((m) => m.sid === id); const pays = db.payments.filter((p) => p.kind === 'supplier' && p.sid === id);
-    const ledger = [...bills.map((b) => ({ date: b.date, ts: b._ts, d: b.amount, c: 0, label: `${mat(b.items[0].mat).short} ${qtyFmt(b.items[0].qty, b.items[0].unit)} · ${b.invoice}`, pid: b.pid, id: b.id, act: 'mr-detail' })),
+    const ledger = [...bills.map((b) => ({ date: b.date, ts: b._ts, d: b.amount, c: 0, label: `${mat(b.items[0].mat).short}${b.items[0].qty ? ' ' + qtyFmt(b.items[0].qty, b.items[0].unit) : ''}${b.invoice ? ' · ' + b.invoice : ''}`, pid: b.pid, id: b.id, act: 'mr-detail' })),
       ...pays.map((p) => ({ date: p.date, ts: p._ts, d: 0, c: p.amount, label: `Payment · ${p.mode}`, pid: p.pid, id: p.id, go: `#/payment/${p.id}` }))].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.d ? -1 : 1));
     let bal = 0; for (const l of ledger) { bal += l.d - l.c; l.bal = bal; }
     const bySite = db.projects.map((p) => ({ p, ...supplierStats(id, p.id) })).filter((x) => x.purchases > 0);
@@ -795,7 +822,7 @@
     return {
       nav: 'more', html: `${topbar(t('Contributors'), { actions: `<button class="icon-btn w" data-go="#/new/person" aria-label="${t('Add Person')}">${icon('plus')}</button>` })}
       <div class="body"><p class="muted small">Everyone whose money is used on a site: partners' loans and clients' stage payments.</p>
-      <div class="card list">${rows.map(({ p, rc, us }) => `<button class="li" data-go="#/person/${p.id}">${face(p.name, 42)}<span class="li-main"><b>${esc(p.name)}</b><span>${esc(p.role)} · ${t('Received')} ${inrK(rc)}</span>${bar(pct(us, rc), '', true)}</span><span class="li-amt"><small>${t('Balance')}</small>${inr(rc - us)}</span></button>`).join('')}</div></div>`,
+      <div class="card list">${rows.map(({ p, rc, us }) => `<button class="li" data-go="#/person/${p.id}">${face(p.name, 32)}<span class="li-main"><b>${esc(p.name)}</b><span>${esc(p.role)} · ${t('Received')} ${inrK(rc)}</span>${bar(pct(us, rc), '', true)}</span><span class="li-amt"><small>${t('Balance')}</small>${inr(rc - us)}</span></button>`).join('')}</div></div>`,
     };
   }
   function vPerson(id) {
@@ -899,9 +926,19 @@
     ['Sree Nilayam Villa', 'SARADAS CONSTRUCTION Vazhappally Foundation Work(02).jpg', 'RajeshUnuppally', 'CC BY-SA 3.0', 'https://creativecommons.org/licenses/by-sa/3.0'],
     ['Hilltop Residence', 'Modern house in kerala.jpg', 'Kottakkalnet', 'CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0'],
     ['Opening screen', 'L Vismaya - bungalow-02.jpg', 'ArchKarl', 'CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0'],
+    ['Plastering', 'Masons plastering the brick walk.jpg', 'రవిచంద్ర', 'CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0'],
+    ['Concrete mixing', 'Concrete mixture.JPG', 'Bhaskaranaidu', 'CC BY-SA 3.0', 'https://creativecommons.org/licenses/by-sa/3.0'],
+    ['Brick walls', 'Low Cost Apartment In Making 02653.JPG', 'Biswarup Ganguly', 'CC BY-SA 3.0', 'https://creativecommons.org/licenses/by-sa/3.0'],
+    ['Concrete mixer', 'Concrete Mixture at a construction site.jpg', 'iMahesh', 'CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0'],
+    ['Column footings', 'Thai House Rebar Work.JPG', 'Khaosaming', 'CC BY-SA 3.0', 'https://creativecommons.org/licenses/by-sa/3.0'],
+    ['Foundation beams', 'SARADAS CONSTRUCTION Vazhappally (03).jpg', 'RajeshUnuppally', 'CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0'],
+    ['Basement work', 'SARADAS CONSTRUCTION Vazhappally Basement Work.jpg', 'RajeshUnuppally at Malayalam Wikipedia', 'Public domain', ''],
+    ['Footing trenches', 'Thai House Concrete Footing Trenches.JPG', 'Khaosaming', 'CC BY-SA 3.0', 'https://creativecommons.org/licenses/by-sa/3.0'],
+    ['Excavation', 'Excavation Foundation Building Doddegowdana Koppalu Aug24 A7CR 02275.jpg', 'Timothy A. Gonsalves', 'CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0'],
+    ['Finished house', 'New Home.jpg', 'Benjamin9003 at English Wikipedia', 'Public domain', ''],
+    ['Entrance and gate', 'Padipura Saradas Vazhappally Changanassery.JPG', 'RajeshUnuppally', 'CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0'],
+    ['House nearing completion', 'Bhavan - panoramio.jpg', 'Dinesh K.M', 'CC BY-SA 3.0', 'https://creativecommons.org/licenses/by-sa/3.0'],
     ['Cement', 'Portland Cement Bags.jpg', 'KVDP', 'Public domain', ''],
-    ['M-Sand', 'M-Sand in Salem.jpg', 'Thamizhpparithi Maari', 'CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0'],
-    ['P-Sand', 'Sand heap.JPG', 'Bhaskaranaidu', 'Public domain', ''],
     ['Metal 20 mm', '20mm-aggregate.jpg', 'Billbeee at English Wikipedia', 'CC BY 3.0', 'https://creativecommons.org/licenses/by/3.0'],
     ['Metal 40 mm', 'Crushed stones gravel.jpg', 'Microrao', 'CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0'],
     ['Steel', '20 mm TMT bars manufactured at Durgapur Steel Factory - 1.jpg', 'SAIL, Durgapur Steel Plant', 'GODL-India', 'https://www.data.gov.in/Godl'],
@@ -918,8 +955,9 @@
     return { nav: 'more', html: `${topbar(t('Notifications'))}<div class="body"><div class="card list">${notifications().map((n) => `<button class="li" data-go="${n.go}"><span class="li-ic tone-${n.tone}">${icon(n.icon, 20)}</span><span class="li-main"><b>${esc(n.title)}</b><span>${esc(n.body)}</span></span></button>`).join('') || empty('All clear.', 'bell')}</div></div>` };
   }
   function vActivity() {
-    const items = activity(null, ui.actLimit);
-    return { nav: 'more', html: `${topbar(t('Recent Activity'))}<div class="body"><div class="card list">${items.map(actItem).join('')}</div><button class="btn ghost block" data-act="act-more">Show more</button></div>` };
+    const all = activity(null, Infinity); let n = Math.min(ui.actLimit, all.length); while (n < all.length && all[n].date === all[n - 1].date) n++; // whole days, so the day totals are right
+    return { nav: 'more', html: `${topbar(t('Recent Activity'))}<div class="body">${actDays(all.slice(0, n)).map((g) => `<div class="card list act-card">${actHead(g, true)}${g.items.map(actItem).join('')}</div>`).join('') || empty('No activity yet.')}
+      ${n < all.length ? `<button class="btn ghost block" data-act="act-more">${t('Show more')}</button>` : ''}</div>` };
   }
   let installEvt = null;
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; });
@@ -1021,43 +1059,47 @@
     nav: false, html: `${topbar(title)}<div class="body"><form class="form" data-form="${name}" novalidate>${inner}
     <div class="form-err" role="alert"></div><div class="form-actions"><button type="button" class="btn ghost" data-act="back">${t('Cancel')}</button><button type="submit" class="btn primary">${submit}</button></div></form></div>`,
   });
-  const attachField = () => `<div class="field"><span class="lbl">${t('Attach bill')}</span><label class="attach">${icon('camera', 20)}<span>Take photo or choose file</span><input type="file" accept="image/*" capture="environment" data-attach></label><input type="hidden" name="attachment"><img class="att-prev" alt="Attached bill preview" hidden></div>`;
+  const attachField = (label = t('Attach bill')) => `<div class="field"><span class="lbl">${label}</span><div class="up-btns">
+      <label class="up-btn">${icon('camera', 20)}<span><b>${t('Take photo')}</b></span><input type="file" accept="image/*" capture="environment" data-attach></label>
+      <label class="up-btn">${icon('image', 20)}<span><b>${t('Upload photo')}</b></span><input type="file" accept="image/*" data-attach></label></div><input type="hidden" name="attachment"><img class="att-prev" alt="Attached bill preview" hidden></div>`;
   const fundingSection = () => `<fieldset class="fs"><legend>${t('Whose Fund')}</legend><div data-funding>${fundingHtml()}</div></fieldset>`;
 
+  // sites to pick from in an entry form: the on going ones, plus the site the form was opened from
+  const entrySites = (pid) => { const o = siteOptions(false, true); if (pid && proj(pid) && !o.some(([v]) => v === pid)) o.push([pid, proj(pid).name]); return o; };
+  const matOptions = (grp) => [['', `${t('Select a material')}…`]].concat(SEED.materials.filter((m) => !grp || m.group === grp).map((m) => [m.id, `${m.name} (${m.unit})`]));
   function fMaterial(q) {
-    const pid = q.site || (activeProjects()[0] || {}).id; const m0 = SEED.materials[0];
+    const pid = proj(q.site) ? q.site : firstPid();
     fstate = { kind: 'material' }; initFunding(pid, 0);
-    return formShell(t('Add Material Receipt'), 'material', `
-      ${field(t('Site'), sel('pid', siteOptions(false, true), pid, 'required'))}
-      ${selAdd(t('Material'), 'mat', SEED.materials.map((m) => [m.id, `${m.name} (${m.unit})`]), m0.id, 'mat-add', t('Add new material'))}
-      ${supplierField(m0.supplier)}
-      <div class="two">${field(t('Date'), inp('date', 'date', today(), `max="${TODAY}" required`))}${field(t('Quantity') + ' <span data-out="unit">(' + m0.unit + ')</span>', inp('qty', 'number', '', 'min="0" step="any" inputmode="decimal" required'))}</div>
-      <div class="two">${field(t('Rate') + ' (₹)', inp('rate', 'number', SEED.rateOn(m0.id, TODAY), 'min="0" step="any" inputmode="decimal" required'), 'Current market rate')}${field(t('Amount') + ' (₹)', inp('amount', 'number', '', 'min="1" step="any" inputmode="decimal" required'))}</div>
-      <p class="hint amt-hint" data-out="amthint">Amount = quantity × rate, filled in for you</p>
-      <div class="two">${field('Invoice no.', inp('invoice', 'text', '', 'autocomplete="off"'))}${field('Vehicle no.', inp('vehicle', 'text', '', 'placeholder="KL-02 AB 1234" autocomplete="off"'))}</div>
-      ${attachField()}
-      <label class="switch-row"><span><b>Paid now</b><small>Record the payment to the supplier as well</small></span><input type="checkbox" class="switch" name="paidNow"></label>
-      <div data-paidnow hidden>${field(t('Payment mode'), sel('mode', MODES, 'UPI'))}${fundingSection()}</div>`);
+    return formShell(t('Add Material'), 'material', `
+      ${field(t('Site'), sel('pid', entrySites(pid), pid, 'required'))}
+      <div class="two mat-two">${field(t('Category'), sel('mgrp', [['', t('All')]].concat(MAT_GROUPS.map((g) => [g, t(g)])), ''))}${selAdd(t('Material') + ' *', 'mat', matOptions(''), '', 'mat-add', t('Add new material'))}</div>
+      <div class="two">${field(t('Quantity') + ' <span data-out="unit"></span>', inp('qty', 'number', '', 'min="0" step="any" inputmode="decimal"'))}${field(t('Rate') + ' (₹)', inp('rate', 'number', '', 'min="0" step="any" inputmode="decimal"'))}</div>
+      <div class="two">${field(t('Total amount') + ' (₹) *', inp('amount', 'number', '', 'min="1" step="any" inputmode="decimal"'))}${field(t('Date'), inp('date', 'date', today(), `max="${TODAY}"`))}</div>
+      <p class="hint amt-hint" data-out="amthint"></p>
+      ${selAdd(t('Supplier'), 'sid', [[NO_SUP.id, t('Not specified')]].concat(db.suppliers.filter((x) => x.id !== NO_SUP.id).map((x) => [x.id, x.name])), NO_SUP.id, 'supplier-add', t('Add Supplier'))}
+      <div class="two">${field(t('Invoice no.'), inp('invoice', 'text', '', `autocomplete="off"`))}${field(t('Vehicle no.'), inp('vehicle', 'text', '', `autocomplete="off"`))}</div>
+      ${attachField(t('Invoice / bill photo'))}
+      <div class="field"><span class="lbl">${t('Payment status')}</span><div class="seg" data-radio="paid"><button type="button" class="on" data-act="radio" data-v="no">${t('Unpaid')}</button><button type="button" data-act="radio" data-v="yes">${t('Paid')}</button></div><input type="hidden" name="paid" value="no"></div>
+      <div data-paidnow hidden>${field(t('Payment mode'), sel('mode', MODES, 'Cash'))}${fundingSection()}</div>`);
   }
   const MAT_UNITS = ['Nos', 'Bags', 'cft', 'kg', 'Tonne', 'sqft', 'sqm', 'Metre', 'Feet', 'Litre', 'Load', 'Box', 'Set'];
   function fExpense(q) {
-    const pid = q.site || (activeProjects()[0] || {}).id;
+    const pid = proj(q.site) ? q.site : firstPid();
     fstate = { kind: 'expense' };
     const others = SEED.categories.filter((ct) => !['transport', 'materials', 'labour'].includes(ct.id));
     const cats = [['transport', catName('transport')]].concat(others.map((ct) => [ct.id, catName(ct.id)]), [['materials', 'Materials (cash purchase)'], ['labour', 'Labour (contract work)']]);
-    return formShell(t('Add Expense'), 'expense', `
-      ${field(t('Site') + ' *', sel('pid', siteOptions(false, true), pid))}
+    return formShell(q.cat === 'transport' ? t('Add Equipment') : t('Add Expense'), 'expense', `
+      ${field(t('Site') + ' *', sel('pid', entrySites(pid), pid))}
       ${selAdd(t('Expense category') + ' *', 'cat', cats, q.cat || 'transport', 'cat-add', t('Add new category'))}
-      <div data-tr>${field(t('Equipment / vehicle') + ' *', `<input name="vehicle" type="text" autocomplete="off" maxlength="80" placeholder="e.g. Tipper lorry, JCB backhoe loader">`, 'Type the equipment or vehicle used')}</div>
-      <div data-ntr hidden>${field(t('Description') + ' *', inp('desc', 'text', '', 'placeholder="e.g. KSEB electricity bill (site)"'))}</div>
+      <div data-tr>${field(t('Equipment / vehicle') + ' *', `<input name="vehicle" type="text" autocomplete="off" maxlength="80">`, 'Type the equipment or vehicle used')}</div>
+      <div data-ntr hidden>${field(t('Description') + ' *', inp('desc', 'text', '', ''))}</div>
       <div class="two">${field(t('Date') + ' *', inp('date', 'date', today(), `max="${TODAY}"`))}${field(t('Amount') + ' (₹) *', inp('amount', 'number', '', 'min="1" step="1" inputmode="numeric" required'))}</div>
-      ${field(`${t('Paid to / person name')}<span data-trreq> *</span>`, `<input name="paidTo" type="text" autocomplete="off" maxlength="80" placeholder="e.g. Shibu K. (tipper driver)">`, '<span data-out="payhint">Who received the money or did the work</span>', 'key-field')}
-      <div data-tr>${field(t('Driver / provider details'), inp('paidToInfo', 'text', '', 'placeholder="Phone, vehicle no. e.g. KL-02 BC 4417 · 94471 30982" autocomplete="off"'))}</div>
-      ${field(t('Additional details'), '<textarea name="notes" rows="2" maxlength="500" placeholder="e.g. Debris removal, 3 trips to Kundara"></textarea>')}
+      ${field(`${t('Paid to / person name')}<span data-trreq> *</span>`, `<input name="paidTo" type="text" autocomplete="off" maxlength="80">`, '<span data-out="payhint">Who received the money or did the work</span>', 'key-field')}
+      <div data-tr>${field(t('Driver / provider details'), inp('paidToInfo', 'text', '', 'autocomplete="off"'))}</div>
+      ${field(t('Additional details'), '<textarea name="notes" rows="2" maxlength="500"></textarea>')}
       ${field(t('Payment mode'), sel('mode', MODES, 'Cash'))}
       <p class="note" data-out="pfund"></p>${attachField()}`);
   }
-  const RC_NOTE_INCOME = 'e.g. Stage: Plastering complete'; const RC_NOTE_LOAN = 'e.g. Additional capital for roof slab, repay by March';
   const INCOME_HINT = 'Money received from the client. Counted as project income.';
   const LOAN_HINT = 'Your own money, or a loan from a partner or another person. Kept separate from client income.';
   // who can appear in "Received from": clients for income, everyone else (owner, partners, others) for loans
@@ -1067,21 +1109,21 @@
     return list.map((x) => [x.id, type === 'revenue' ? x.name : `${x.name} (${x.role})`]);
   };
   function fReceipt(q) {
-    const pid = q.site || (activeProjects()[0] || {}).id; const cl = proj(pid) ? proj(pid).client : '';
+    const pid = proj(q.site) ? q.site : firstPid(); const cl = proj(pid) ? proj(pid).client : '';
     const type = q.type === 'investment' ? 'investment' : 'revenue'; const loan = type === 'investment';
     fstate = { kind: 'receipt' };
     return formShell(t('Receive Funds'), 'receipt', `
-      ${field(t('Site'), sel('pid', siteOptions(false, true), pid))}
+      ${field(t('Site'), sel('pid', entrySites(pid), pid))}
       <div class="field"><span class="lbl">${t('Type')}</span><div class="seg" data-radio="type"><button type="button" class="${loan ? '' : 'on'}" data-act="radio" data-v="revenue">${t('Client Income')}</button><button type="button" class="${loan ? 'on' : ''}" data-act="radio" data-v="investment">${t('Loan / own money')}</button></div><input type="hidden" name="type" value="${type}"><span class="hint" data-out="typehint">${loan ? LOAN_HINT : INCOME_HINT}</span></div>
       ${field(`<span data-out="fromlbl">${loan ? t('Lent by') : t('Client')}</span>`, sel('person', rcPeople(type, pid), loan ? 'p1' : cl), `<a href="#/new/person">+ ${t('Add Person')}</a>`)}
       <div class="two">${field(t('Date'), inp('date', 'date', today(), `max="${TODAY}"`))}${field(t('Amount') + ' (₹)', inp('amount', 'number', '', 'min="1" step="1" inputmode="numeric" required'))}</div>
       <div class="two">${field(t('Payment mode'), sel('mode', MODES, 'Bank Transfer'))}${field('Reference / UTR', inp('ref', 'text', '', 'autocomplete="off"'))}</div>
-      ${field(t('Notes'), `<textarea name="note" rows="3" maxlength="500" placeholder="${loan ? RC_NOTE_LOAN : RC_NOTE_INCOME}"></textarea>`)}`);
+      ${field(t('Notes'), `<textarea name="note" rows="3" maxlength="500"></textarea>`)}`);
   }
   function fSupplierPay(q) {
     const sid = q.supplier || db.suppliers[0].id;
     const sites = db.projects.map((p) => ({ p, due: supplierStats(sid, p.id).due })).filter((x) => x.due > 0).sort((a, b) => b.due - a.due);
-    const pid = q.site || (sites[0] ? sites[0].p.id : activeProjects()[0].id);
+    const pid = q.site || (sites[0] ? sites[0].p.id : firstPid());
     const due = Math.max(0, supplierStats(sid, pid).due);
     fstate = { kind: 'supplier-payment' }; initFunding(pid, due);
     return formShell(t('Pay Supplier'), 'supplier-payment', `
@@ -1094,7 +1136,7 @@
   }
   function fWorkerPay(q) {
     const wid = q.worker || db.workers[0].id; const kind = q.kind || 'salary';
-    const pid = currentSite(wid) || activeProjects()[0].id; const l = workerLedger(wid, pid);
+    const pid = currentSite(wid) || firstPid(); const l = workerLedger(wid, pid);
     const amt = kind === 'salary' ? Math.max(0, l.due) : '';
     fstate = { kind: 'worker-payment' }; initFunding(pid, amt);
     return formShell(t('Pay Worker'), 'worker-payment', `
@@ -1105,7 +1147,7 @@
       <div class="two">${field(t('Date'), inp('date', 'date', today(), `max="${TODAY}"`))}${field(t('Amount') + ' (₹)', inp('amount', 'number', amt, 'min="1" step="1" inputmode="numeric" required'))}</div>
       <div data-recover ${kind === 'salary' && l.advBal > 0 ? '' : 'hidden'}>${field('Recover from advance (₹)', inp('recover', 'number', '', `min="0" max="${l.advBal}" step="1" inputmode="numeric"`), 'Deducted from wages due; not paid in cash')}</div>
       ${field(t('Payment mode'), sel('mode', MODES, 'Cash'))}
-      ${field(t('Description'), inp('desc', 'text', kind === 'advance' ? '' : `Wages up to ${dFmt(TODAY)}`, 'placeholder="Reason"'))}
+      ${field(t('Description'), inp('desc', 'text', kind === 'advance' ? '' : `Wages up to ${dFmt(TODAY)}`, ''))}
       ${fundingSection()}`);
   }
   const wlBox = (wid, pid) => { const l = workerLedger(wid, pid); return `${t('Earned')} <b>${inr(l.earned)}</b> · ${t('Paid')} <b>${inr(l.salary)}</b><br>${t('Advance balance')} <b>${inr(l.advBal)}</b> · ${t('Wages due')} <b>${inr(l.due)}</b>`; };
@@ -1135,20 +1177,17 @@
     const saved = id ? DOCS.list(id).length : 0;
     return formShell(id ? 'Edit site' : t('Add Site'), 'site', `
       <fieldset class="fs"><legend>${icon('sites', 16)} ${t('Project details')}</legend>
-      ${field(t('Site / project name') + ' *', inp('name', 'text', p ? p.name : '', 'required maxlength="80" placeholder="e.g. Sea Breeze Villa" autocomplete="off"'))}
-      ${field(t('Site location') + ' *', inp('location', 'text', p ? p.location : '', 'placeholder="e.g. Kottiyam, Kollam" required autocomplete="off"'), 'Village / town and district')}
-      ${field(t('Area (sq ft)') + ' *', inp('area', 'number', p && p.area ? p.area : '', 'min="1" step="1" inputmode="numeric" required placeholder="e.g. 2450"'), 'Built-up area of the building')}
-      ${field(t('Project description / other details'), `<textarea name="desc" rows="3" maxlength="1000" placeholder="e.g. G+1 house, 4 BHK, 2,450 sqft, pile foundation, plot 12 cents">${esc(p ? p.desc || '' : '')}</textarea>`)}
-      <div class="two">${field(t('Start date') + ' *', inp('start', 'date', p ? p.start : TODAY, 'required'))}${field(t('Expected end date') + ' *', inp('expectedEnd', 'date', p ? p.expectedEnd : '', 'required'))}</div>
-      ${field(t('Total project budget') + ' (₹) *', inp('budget', 'number', p ? p.budget : '', 'min="1" step="1" inputmode="numeric" required placeholder="e.g. 4500000"'), '<span data-out="blakh">Estimated cost of the whole project</span>')}
+      ${field(t('Site / project name') + ' *', inp('name', 'text', p ? p.name : '', 'required maxlength="80" autocomplete="off"'))}
+      ${field(t('Site location') + ' *', inp('location', 'text', p ? p.location : '', 'required autocomplete="off"'), 'Village / town and district')}
+      ${field(t('Project description / other details'), `<textarea name="desc" rows="2" maxlength="1000">${esc(p ? p.desc || '' : '')}</textarea>`)}
+      <div class="two">${field(t('Start date') + ' *', inp('start', 'date', p ? p.start : TODAY, 'required'))}${field(t('Area (sq ft)') + ' *', inp('area', 'number', p && p.area ? p.area : '', 'min="1" step="1" inputmode="numeric" required'))}</div>
+      ${field(t('Total project budget') + ' (₹) *', inp('budget', 'number', p ? p.budget : '', 'min="1" step="1" inputmode="numeric" required'), '<span data-out="blakh">Estimated cost of the whole project</span>')}
       </fieldset>
-      <details class="fs bud-fs"${id ? ' open' : ''}><summary>${t('Budget by category (optional)')}</summary><div class="sub-fs"><div class="cat-list" data-catlist>${SEED.categories.map((ct) => catField(ct, b)).join('')}</div><button type="button" class="add-cat" data-act="cat-add">${icon('plus', 18)} ${t('Add budget category')}</button><p class="hint" data-out="bsum"></p><button type="button" class="mini-btn" data-act="auto-split">Auto-split from budget</button><p class="hint">Categories left blank share the rest of the budget in typical Kerala house proportions.</p></div>
-      </details>
       <fieldset class="fs"><legend>${icon('user', 16)} ${t('Client details')}</legend>
       ${selAdd(t('Client') + ' *', 'client', [['', t('Select a client…')]].concat(clients.map((x) => [x.id, x.name])), cl ? cl.id : '', 'client-add', t('Add new client'), '<span data-out="clhint">Choose a client, or tap + to add a new one</span>', 'required')}
-      ${field(t('Client phone number') + ' *', inp('cphone', 'tel', cl ? cl.phone || '' : '', 'inputmode="tel" autocomplete="off" placeholder="e.g. 94471 23456" required'))}
-      ${field(t('Client address'), `<textarea name="caddress" rows="2" maxlength="300" placeholder="House name, street, place, PIN">${esc(cl ? cl.address || cl.place || '' : '')}</textarea>`)}
-      ${field(t('Additional client details'), `<textarea name="cnotes" rows="2" maxlength="500" placeholder="e.g. email, alternate number, PAN, who referred them">${esc(cl ? cl.notes || '' : '')}</textarea>`)}
+      ${field(t('Client phone number') + ' *', inp('cphone', 'tel', cl ? cl.phone || '' : '', 'inputmode="tel" autocomplete="off" required'))}
+      ${field(t('Client address'), `<textarea name="caddress" rows="2" maxlength="300">${esc(cl ? cl.address || cl.place || '' : '')}</textarea>`)}
+      ${field(t('Additional client details'), `<textarea name="cnotes" rows="2" maxlength="500">${esc(cl ? cl.notes || '' : '')}</textarea>`)}
       </fieldset>
       <fieldset class="fs"><legend>${icon('file', 16)} ${t('Documents')}</legend>
       <p class="hint">${t('Signed contract pages, approved plans, permits. Photos are compressed on this phone before upload and stay sharp enough to read and print.')}</p>
@@ -1156,7 +1195,12 @@
       ${docPickers('form')}
       <div data-docdraft>${docDraftHtml()}</div>
       </fieldset>
-      ${id ? `<fieldset class="fs"><legend>${t('Status')}</legend>${field(t('Status'), sel('status', [['active', t('Active')], ['completed', t('Completed')]], p.status), 'Mark the site Completed when the work is handed over. Its final profit and loss is then shown.')}</fieldset>` : ''}`, id ? t('Save') : t('Create site'));
+      <fieldset class="fs"><legend>${icon('calendar', 16)} ${t('Completion')}</legend>
+      <div class="two">${field(t('Expected end date') + ' *', inp('expectedEnd', 'date', p ? p.expectedEnd : '', 'required'))}${field(t('Work completed (%)'), inp('progress', 'number', p ? siteProgress(p) : 0, 'min="0" max="100" step="1" inputmode="numeric"'))}</div>
+      </fieldset>
+      <details class="fs bud-fs"${id ? ' open' : ''}><summary>${t('Budget by category (optional)')}</summary><div class="sub-fs"><div class="cat-list" data-catlist>${SEED.categories.map((ct) => catField(ct, b)).join('')}</div><button type="button" class="add-cat" data-act="cat-add">${icon('plus', 18)} ${t('Add budget category')}</button><p class="hint" data-out="bsum"></p><button type="button" class="mini-btn" data-act="auto-split">Auto-split from budget</button><p class="hint">Categories left blank share the rest of the budget in typical Kerala house proportions.</p></div>
+      </details>
+      ${id ? `<fieldset class="fs"><legend>${t('Status')}</legend>${field(t('Status'), sel('status', [['active', t('On Going')], ['stopped', t('Stopped')], ['completed', t('Completed')]], p.status), 'Choose Stopped if work has halted: the site leaves the daily wages and Add Workers lists. Mark the site Completed when the work is handed over. Its final profit and loss is then shown.')}</fieldset>` : ''}`, id ? t('Save') : t('Create site'));
   }
   function fWorker(q = {}) {
     const fixed = proj(q.site); // opened from a site: the worker joins that site
@@ -1164,54 +1208,75 @@
     return formShell(t('Add Worker'), 'worker', `${field(t('Name') + ' *', inp('name', 'text', '', 'required autocomplete="off"'))}
       <div class="two">${field('Trade', sel('trade', ['Mason', 'Head Mason', 'Helper', 'Carpenter', 'Bar Bender', 'Painter', 'Tiles Worker', 'Plumber', 'Electrician'].map((x) => [x, x]), 'Helper'))}${field(t('Daily Wage') + ' (₹)', inp('wage', 'number', '900', 'min="1" inputmode="numeric" required'))}</div>
       <div class="two">${field('Phone', inp('phone', 'tel', '', 'inputmode="tel" pattern="[0-9 ]{10,12}"'))}${field('Home town', inp('from', 'text', ''))}</div>
-      ${fixed ? `<div class="field"><span class="lbl">${t('Site')}</span><div class="fixed-site">${icon('sites', 16)}<b>${esc(fixed.name)}</b></div><input type="hidden" name="pid" value="${fixed.id}"></div>` : field('Assign to site', sel('pid', siteOptions(false, true), activeProjects()[0].id))}
+      ${fixed ? `<div class="field"><span class="lbl">${t('Site')}</span><div class="fixed-site">${icon('sites', 16)}<b>${esc(fixed.name)}</b></div><input type="hidden" name="pid" value="${fixed.id}"></div>` : field('Assign to site', sel('pid', siteOptions(false, true), firstPid()))}
       <div class="field"><span class="lbl">${t('Photo')}</span><label class="attach wp-attach"><img class="wp-prev" alt="" hidden>${icon('camera', 20)}<span>Take photo or choose file (optional)</span><input type="file" accept="image/*" capture="user" data-wphoto=""></label><input type="hidden" name="photo"></div>`);
   }
   function fSupplier(q = {}) {
     fstate = { kind: 'supplier' };
     const from = q.return && drafts.get(returnHash) ? { material: t('Add Material Receipt'), 'supplier-payment': t('Pay Supplier') }[drafts.get(returnHash).form] : '';
     return formShell(t('Add Supplier'), 'supplier', `${from ? `<p class="note">${icon('info', 14)} After saving you go back to <b>${esc(from)}</b> with this supplier selected. Nothing you entered there is lost.</p>` : ''}
-      ${field('Business name *', inp('name', 'text', '', 'required autocomplete="off" placeholder="e.g. Sree Durga Hardwares"'))}
-      <div class="two">${field('Contact person', inp('contact', 'text', '', 'autocomplete="off"'))}${field('Phone *', inp('phone', 'tel', '', 'inputmode="tel" required autocomplete="off" placeholder="94471 23456"'))}</div>
-      ${field('Address *', inp('address', 'text', '', 'required placeholder="Place, district"'))}${field('GSTIN', inp('gstin', 'text', '', 'placeholder="32ABCDE1234F1Z5" maxlength="15" style="text-transform:uppercase"'), 'Optional. 15 characters; Kerala GSTINs start with 32.')}
-      ${field('Supplies', inp('deals', 'text', '', 'placeholder="e.g. Cement, steel"'))}`, q.return ? 'Save & go back' : t('Save'));
+      ${field('Business name *', inp('name', 'text', '', 'required autocomplete="off"'))}
+      <div class="two">${field('Contact person', inp('contact', 'text', '', 'autocomplete="off"'))}${field('Phone *', inp('phone', 'tel', '', 'inputmode="tel" required autocomplete="off"'))}</div>
+      ${field('Address *', inp('address', 'text', '', 'required'))}${field('GSTIN', inp('gstin', 'text', '', 'maxlength="15" style="text-transform:uppercase"'), 'Optional. 15 characters; Kerala GSTINs start with 32.')}
+      ${field('Supplies', inp('deals', 'text', '', ''))}`, q.return ? 'Save & go back' : t('Save'));
   }
   function fPerson() {
     fstate = { kind: 'person' };
     return formShell(t('Add Person'), 'person', `${field('Name', inp('name', 'text', '', 'required'))}${field('Role', sel('role', [['Partner', 'Partner (lends money)'], ['Client', 'Client'], ['Other', 'Other']], 'Partner'))}
       <div class="two">${field('Phone', inp('phone', 'tel', '', 'inputmode="tel"'))}${field('Place', inp('place', 'text', ''))}</div>`);
   }
-  // Site → Wages: every worker on the site for one day, marked Present / Half Day / Absent, with the pay for each
-  // Site → Wages: every worker on the site for one day, with a box to type the wages paid for that day
+  // Wages: pick the site and the working date, tick who worked, and type one total for all of them
   function fWages(q) {
     const p = proj(q.site) || activeProjects()[0]; if (!p) return vNotFound();
-    const done = p.status === 'completed'; const last = done ? p.actualEnd : TODAY;
-    const date = q.date && q.date >= p.start && q.date <= last ? q.date : last;
-    const crew = crewOn(p.id, date);
-    fstate = { kind: 'wages', pid: p.id, date };
+    const last = p.status === 'completed' ? p.actualEnd : TODAY; const first = p.start > last ? last : p.start;
+    const date = q.date && q.date >= first && q.date <= last ? q.date : last; const yday = addDays(TODAY, -1);
+    const crew = wageCrew(p.id, date); const ex = dayEntry(p.id, date); const mine = ex ? dayCrew(ex) : [];
+    const keep = ui.wgKeep && ui.wgKeep.pid === p.id && (!ex || ui.wgKeep.date === date) ? ui.wgKeep : null; ui.wgKeep = null; // ticks made before changing the date or adding a worker
+    const on = keep ? keep.on : mine.map((a) => a.wid); const amt = keep ? keep.amt : Object.fromEntries(mine.map((a) => [a.wid, a.amt || '']));
+    const each = keep ? keep.each : mine.some((a) => a.amt); const total = keep ? keep.total : ex ? ex.amount : '';
+    const old = crew.filter((w) => oldWage(attOn(w.id, p.id, date))); const open = crew.filter((w) => !old.includes(w));
+    fstate = { kind: 'wages', pid: p.id, date, dirty: !!keep, manual: keep ? keep.manual : !!ex };
+    const day = (d, l) => (d >= first && d <= last ? `<button type="button" class="${d === date ? 'on' : ''}" data-act="wg-date" data-v="${d}">${l}</button>` : '');
     return formShell(t('Daily Wages'), 'wages', `
-      <div class="card wg-head"><small>${t('Daily Wages')} – ${t('Site')}</small><b>${esc(p.name)}</b>
-        <label class="wg-date">${icon('calendar', 16)}<span><small>${t('Date')}</small><b>${dFmt(date)}${date === TODAY ? ` · ${t('Today')}` : ''}</b></span>${icon('chevron', 14)}<input type="date" name="date" value="${date}" min="${p.start}" max="${last}" data-act-change="wages-reload" aria-label="${t('Date')}"></label>
-        <input type="hidden" name="pid" value="${p.id}">
-        <span class="wg-count">${crew.length} ${crew.length === 1 ? t('Worker') : t('Workers')}</span></div>
-      <div class="wg-list">${crew.map((w) => { const a = attOn(w.id, p.id, date);
-        return `<div class="card wg-row" data-w="${w.id}">${wface(w, 48)}<span class="wg-who"><b>${esc(w.name)}</b><small>${esc(w.trade)}</small><small>${inr(w.wage)} / ${t('day')}</small></span>
-          <label class="wg-amt"><span>₹</span><input type="number" name="w_${w.id}" value="${a ? a.wage : ''}" min="0" step="1" inputmode="numeric" placeholder="${w.wage}" aria-label="${t('Wages')} – ${esc(w.name)}"></label></div>`; }).join('') || `<div class="card">${empty('No workers are assigned to this site on this day.', 'users')}</div>`}</div>
-      ${crew.length ? `<div class="card wg-total"><div class="wg-tl"><span data-out="wgcount"></span><b>${t('Total wages for the day')}</b></div><b class="wg-sum" data-out="wagesum">₹0</b></div>` : ''}`, t('Save Wages'));
+      ${field(t('Site'), sel('pid', entrySites(p.id), p.id, 'data-act-change="wages-reload"'))}
+      <div class="field"><span class="lbl">${t('Working date')}</span><div class="wg-when"><div class="seg">${day(TODAY, t('Today'))}${day(yday, t('Yesterday'))}</div>
+        <label class="wg-date${date === TODAY || date === yday ? '' : ' on'}">${icon('calendar', 16)}<b>${dFmt(date)}</b><input type="date" name="date" value="${date}" min="${first}" max="${last}" data-act-change="wages-reload" aria-label="${t('Working date')}"></label></div></div>
+      ${ex ? `<p class="note">${icon('info', 14)} ${t('Wages are already entered for this date. Saving will update them.')}</p>` : ''}
+      <div class="wg-h"><span class="lbl">${t('Who worked on this day?')}</span><span>${open.length > 1 ? `<button type="button" class="mini-btn" data-act="wg-every">${t('Select all')}</button>` : ''}${p.status === 'active' ? `<button type="button" class="mini-btn" data-act="add-workers" data-site="${p.id}">${icon('plus', 13)} ${t('Add Workers')}</button>` : ''}</span></div>
+      <div class="card list wg-pick">${open.map((w) => { const else_ = db.attendance.find((a) => a.wid === w.id && a.date === date && a.pid !== p.id && (a.day || a.wage > 0));
+        return `<label class="wg-r">${wface(w, 30)}<span class="wg-who"><b>${esc(w.name)}</b><small>${esc(w.trade)}${else_ ? ` · <em>${t('Also at')} ${esc(proj(else_.pid).name)}</em>` : ''}</small></span>
+          <span class="wg-one"><i>₹</i><input type="number" name="a_${w.id}" value="${amt[w.id] || ''}" min="0" step="1" inputmode="numeric" aria-label="${t('Amount')} – ${esc(w.name)}"></span>
+          <input type="checkbox" name="ww" value="${w.id}" ${on.includes(w.id) ? 'checked' : ''} aria-label="${esc(w.name)}"></label>`; }).join('') || (old.length ? '' : empty('No workers on this site yet. Tap Add Workers.', 'users'))}
+        ${old.map((w) => `<div class="wg-r done">${wface(w, 30)}<span class="wg-who"><b>${esc(w.name)}</b><small>${t('Already recorded')}</small></span><b>${inr(attOn(w.id, p.id, date).wage)}</b></div>`).join('')}</div>
+      ${open.length ? `<label class="wg-each"><input type="checkbox" name="each" ${each ? 'checked' : ''}> ${t('Enter an amount for each worker (optional)')}</label>
+      ${field(t('Payment mode'), sel('mode', MODES, keep ? keep.mode : ex ? ex.mode : 'Cash'))}
+      <div class="field"><span class="lbl">${t('GPay screenshot (optional)')}</span><input type="hidden" name="attachment" value="${(keep ? keep.shot : ex && ex.attachment) || ''}">
+        <label class="up-btn" data-shot-add>${icon('image', 20)}<span><b>${t('Attach screenshot')}</b></span><input type="file" accept="image/*" data-attach aria-label="${t('Attach screenshot')}"></label>
+        <div class="shot-row" data-shot hidden><button type="button" class="shot-view" data-act="shot-view" aria-label="${t('View screenshot')}"><img class="att-prev" alt="GPay screenshot"><b>${t('View screenshot')}</b></button>
+          <button type="button" class="link wg-del" data-act="shot-del">${icon('trash', 14)} ${t('Remove')}</button></div></div>
+      <div class="card wg-total"><div class="wg-tl"><b>${t('Total wages paid')} *</b><span data-out="wgcount"></span></div><label class="wg-amt"><span>₹</span><input type="number" name="total" value="${total}" min="1" step="1" inputmode="numeric" aria-label="${t('Total wages paid')}"></label></div>` : ''}
+      ${ex ? `<button type="button" class="link wg-del" data-act="wages-del" data-id="${ex.id}">${icon('trash', 14)} ${t('Delete this entry')}</button>` : ''}`, t('Save Wages'));
+  }
+  // remember what is ticked and typed while the date changes or a worker is added
+  function keepWages() {
+    const f = app.querySelector('form[data-form="wages"]'); if (!f || !f.total || !fstate.dirty) { ui.wgKeep = null; return; }
+    const boxes = [...f.querySelectorAll('[name="ww"]')];
+    ui.wgKeep = { pid: fstate.pid, date: fstate.date, on: boxes.filter((b) => b.checked).map((b) => b.value), amt: Object.fromEntries(boxes.map((b) => [b.value, f['a_' + b.value].value])), each: f.each.checked, total: f.total.value, mode: f.mode.value, shot: f.attachment.value, manual: fstate.manual };
   }
   // Site → Add Workers (pop-up): pick workers from the pool (everyone not on this site today) and add them to this site
   function addWorkersSheet(pid) {
     const p = proj(pid); if (!p) return;
     const title = `${t('Add Workers')} – ${esc(p.name)}`;
     if (p.status === 'completed') return openSheet(`<p class="small muted">${t('This site is completed. Workers can only be added to active sites.')}</p>`, { title });
+    if (p.status === 'stopped') return openSheet(`<p class="small muted">${t('This site is stopped. Set it to On Going in Edit site to add workers.')}</p>`, { title });
     const here = new Set(crewOn(p.id, TODAY).map((w) => w.id));
     const pool = db.workers.filter((w) => !here.has(w.id)).map((w) => ({ w, at: currentSite(w.id) }))
       .sort((a, b) => (!!a.at - !!b.at) || a.w.name.localeCompare(b.w.name));
     openSheet(`<form class="form" data-sheet="pool" novalidate><input type="hidden" name="pid" value="${p.id}">
       <p class="small muted pool-sub">${here.size} ${here.size === 1 ? t('worker') : t('workers')} ${t('already on this site')}. ${t('Tick the workers to add.')}</p>
       <button type="button" class="pool-new" data-go="#/new/worker?site=${p.id}">${icon('plus', 18)}<span><b>${t('New worker')}</b><small>${t('Not in the list? Add a new worker to this site')}</small></span>${icon('chevron', 14)}</button>
-      ${pool.length ? `<label class="search pool-search">${icon('search', 18)}<input type="search" name="pq" placeholder="${t('Search by name or trade')}" autocomplete="off" enterkeyhint="search"></label>
-      <div class="pool-list">${pool.map(({ w, at }) => `<label class="card pool-row" data-name="${esc((w.name + ' ' + w.trade).toLowerCase())}">${wface(w, 44)}
+      ${pool.length ? `<label class="search pool-search">${icon('search', 18)}<input type="search" name="pq" aria-label="${t('Search by name or trade')}" autocomplete="off" enterkeyhint="search"></label>
+      <div class="pool-list">${pool.map(({ w, at }) => `<label class="card pool-row" data-name="${esc((w.name + ' ' + w.trade).toLowerCase())}">${wface(w, 32)}
           <span class="wg-who"><b>${esc(w.name)}</b><small>${esc(w.trade)} · ${inr(w.wage)} / ${t('day')}</small>${at ? `<small class="pool-at">${t('Now at')} ${esc(proj(at).name)}</small>` : `<small class="pool-free">${t('Free')}</small>`}</span>
           <input type="checkbox" name="pw" value="${w.id}" data-moving="${at ? 1 : ''}" aria-label="${esc(w.name)}"></label>`).join('')}</div>
       <p class="small muted pool-none" hidden>${t('No worker matches the search.')}</p>`
@@ -1229,29 +1294,38 @@
     f.querySelector('[data-out="poolsel"]').textContent = sel.length ? `${sel.length} ${sel.length === 1 ? t('worker') : t('workers')} ${t('selected')}` : t('No workers selected');
     f.querySelector('[data-out="poolmove"]').textContent = mv ? `${mv} ${t('will move from another site')}` : '';
   }
-  function wagesSummary() {
-    const rows = [...document.querySelectorAll('.wg-row')]; if (!rows.length) return;
-    let tot = 0; let n = 0;
-    rows.forEach((row) => { const v = row.querySelector('input').value; const has = v !== '' && +v >= 0; row.dataset.st = has ? (+v > 0 ? 'paid' : 'zero') : 'none'; if (has) { n++; tot += Math.round(+v); } });
-    document.querySelector('[data-out="wagesum"]').textContent = inr(tot);
-    document.querySelector('[data-out="wgcount"]').textContent = `${n} of ${rows.length} ${t('entered')}`;
+  function wagesSummary(el) {
+    const f = app.querySelector('form[data-form="wages"]'); if (!f || !f.total) return;
+    if (el) fstate.dirty = true;
+    const shot = f.attachment.value; f.querySelector('[data-shot]').hidden = !shot; f.querySelector('[data-shot-add]').hidden = !!shot; if (shot) f.querySelector('.att-prev').src = shot;
+    if (el && el.name === 'total') fstate.manual = el.value !== '';
+    const each = f.each.checked; const boxes = [...f.querySelectorAll('[name="ww"]')]; const on = boxes.filter((b) => b.checked);
+    f.querySelector('.wg-pick').classList.toggle('each', each); boxes.forEach((b) => b.closest('.wg-r').classList.toggle('on', b.checked));
+    const add = each ? sum(on, (b) => Math.round(+f['a_' + b.value].value || 0)) : 0;
+    if (el && add && !fstate.manual) f.total.value = add;
+    f.querySelector('[data-out="wgcount"]').textContent = `${nWorkers(on.length)} ${t('selected')}${add ? ` · ${inr(add)} ${t('entered')}` : ''}`;
+    const all = f.querySelector('[data-act="wg-every"]'); if (all) all.textContent = on.length === boxes.length ? t('Clear all') : t('Select all');
   }
-
 
   // form behaviour: live updates
   const FORM_UPDATE = {
     receipt(f, el) { if (el && el.name === 'pid') FORM_RADIO.receipt(f, f.type.value); },
-    wages() { wagesSummary(); },
+    wages(f, el) { wagesSummary(el); },
     material(f, el) {
+      if (el && el.name === 'mgrp') { const keep = f.mat.value; f.mat.innerHTML = matOptions(el.value).map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join(''); f.mat.value = [...f.mat.options].some((o) => o.value === keep) ? keep : ''; }
       const m = mat(f.mat.value);
-      if (el && el.name === 'mat') { f.sid.value = m.supplier; f.rate.value = SEED.rateOn(m.id, f.date.value || TODAY); f.querySelector('[data-out="unit"]').textContent = `(${m.unit})`; }
-      if (el && el.name === 'date') f.rate.value = SEED.rateOn(m.id, f.date.value || TODAY);
+      if (el && ['mat', 'mgrp', 'date'].includes(el.name) && f.dataset.rated !== `${f.mat.value}|${f.date.value}`) {
+        if (m && el.name === 'mat') { f.sid.value = m.supplier || NO_SUP.id; if (!f.sid.value) f.sid.value = NO_SUP.id; f.mgrp.value = m.group; }
+        f.rate.value = m ? SEED.rateOn(m.id, f.date.value || TODAY) || '' : ''; f.dataset.rated = `${f.mat.value}|${f.date.value}`;
+      }
+      f.querySelector('[data-out="unit"]').textContent = m ? `(${m.unit})` : '';
       const qty = +f.qty.value || 0; const rate = +f.rate.value || 0; const calc = Math.round(qty * rate);
       if (el && el.name === 'amount') fstate.amtManual = f.amount.value !== '' && Math.round(+f.amount.value) !== calc;
       else if (!fstate.amtManual) f.amount.value = calc || '';
       const amt = Math.round(+f.amount.value || 0);
-      f.querySelector('[data-out="amthint"]').innerHTML = fstate.amtManual ? `${icon('edit', 13)} Changed by you. Quantity × rate is ${inr(calc)}. <button type="button" class="link" data-act="amt-auto">Use ${inr(calc)}</button>` : calc ? `${icon('check', 13)} ${num(qty)} × ${inr(rate)} = <b>${inr(calc)}</b> · you can change it` : 'Amount = quantity × rate, filled in for you';
-      f.querySelector('[data-paidnow]').hidden = !f.paidNow.checked;
+      f.querySelector('[data-out="amthint"]').innerHTML = fstate.amtManual && calc ? `${icon('edit', 13)} Changed by you. Quantity × rate is ${inr(calc)}. <button type="button" class="link" data-act="amt-auto">Use ${inr(calc)}</button>` : calc ? `${icon('check', 13)} ${num(qty)} × ${inr(rate)} = <b>${inr(calc)}</b>` : t('Quantity × rate, or type the total');
+      const paid = f.paid.value === 'yes'; f.querySelectorAll('[data-radio="paid"] button').forEach((b) => b.classList.toggle('on', (b.dataset.v === 'yes') === paid));
+      f.querySelector('[data-paidnow]').hidden = !paid;
       fstate.funding.amount = amt;
       if (el && el.name === 'pid') { initFunding(f.pid.value, amt); refreshFunding(); } else refreshFunding(false);
     },
@@ -1296,11 +1370,11 @@
     },
   };
   const FORM_RADIO = {
+    material(f, v) { f.paid.value = v; FORM_UPDATE.material(f); },
     receipt(f, v) {
       if (v) f.type.value = v; const type = f.type.value; const loan = type !== 'revenue';
       f.querySelector('[data-out="typehint"]').textContent = loan ? LOAN_HINT : INCOME_HINT;
       f.querySelector('[data-out="fromlbl"]').textContent = loan ? t('Lent by') : t('Client');
-      f.note.placeholder = loan ? RC_NOTE_LOAN : RC_NOTE_INCOME;
       const keep = f.person.value; const opts = rcPeople(type, f.pid.value);
       f.person.innerHTML = opts.map(([id, l]) => `<option value="${id}">${esc(l)}</option>`).join('');
       f.person.value = opts.some(([id]) => id === keep) && !v ? keep : (loan ? 'p1' : (proj(f.pid.value).client || (opts[0] || [''])[0]));
@@ -1314,13 +1388,17 @@
 
   const FORM_SUBMIT = {
     material(f) {
-      const err = required(f, ['pid', 'mat', 'sid', 'date', 'qty', 'rate']); if (err) return formError(f, err);
-      const qty = +f.qty.value; const rate = +f.rate.value; if (qty <= 0 || rate <= 0) return formError(f, 'Quantity and rate must be more than zero.');
-      const m = mat(f.mat.value); const amount = Math.round(+f.amount.value || 0); if (amount <= 0) return formError(f, 'Enter the amount.');
-      if (f.paidNow.checked) { fstate.funding.amount = amount; const a = allocation(); if (a.error) return formError(f, a.error); }
-      const rec = addRec('materialReceipts', { id: newId('MR'), pid: f.pid.value, sid: f.sid.value, date: f.date.value, invoice: f.invoice.value.trim(), vehicle: f.vehicle.value.trim().toUpperCase(), items: [{ mat: m.id, qty, unit: m.unit, rate, amount }], amount, attachment: f.attachment.value || undefined });
-      if (f.paidNow.checked) { const pay = { id: newId('PY'), pid: rec.pid, date: rec.date, amount, kind: 'supplier', cat: 'materials', sid: rec.sid, desc: `Payment to ${supplier(rec.sid).name} – ${rec.invoice || m.short}`, mode: f.mode.value }; saveFunding(pay); addRec('payments', pay); }
-      commit(`Material receipt – ${m.short} ${qtyFmt(qty, m.unit)}, ${proj(rec.pid).name}`); done('Material receipt saved');
+      const err = required(f, ['pid', 'mat']); if (err) return formError(f, err);
+      const qty = +f.qty.value || 0; const m = mat(f.mat.value); const amount = Math.round(+f.amount.value || 0);
+      if (qty < 0 || +f.rate.value < 0) return formError(f, 'Quantity and rate cannot be below zero.');
+      if (amount <= 0) return formError(f, 'Enter the total amount, or the quantity and rate.');
+      const rate = qty ? +f.rate.value || Math.round((amount / qty) * 100) / 100 : 0; const paid = f.paid.value === 'yes';
+      if (paid) { fstate.funding.amount = amount; const a = allocation(); if (a.error) return formError(f, a.error); }
+      const rec = addRec('materialReceipts', { id: newId('MR'), pid: f.pid.value, sid: f.sid.value || NO_SUP.id, date: f.date.value || today(), invoice: f.invoice.value.trim(), vehicle: f.vehicle.value.trim().toUpperCase(), items: [{ mat: m.id, qty, unit: m.unit, rate, amount }], amount, attachment: f.attachment.value || undefined });
+      if (paid) { const pay = { id: newId('PY'), pid: rec.pid, date: rec.date, amount, kind: 'supplier', cat: 'materials', sid: rec.sid, rid: rec.id, desc: rec.sid === NO_SUP.id ? `Payment for ${m.short}` : `Payment to ${supplier(rec.sid).name} – ${rec.invoice || m.short}`, mode: f.mode.value }; saveFunding(pay); addRec('payments', pay); }
+      if (ui.matSite && ui.matSite !== rec.pid) ui.matSite = rec.pid; // show the new entry in the list
+      Object.assign(ui, { matGroup: 'All', matPick: '', matQuery: '', matSearch: false });
+      commit(`Material – ${m.short}${qty ? ' ' + qtyFmt(qty, m.unit) : ''}, ${proj(rec.pid).name}`); done('Material saved');
     },
     expense(f) {
       const tr = f.cat.value === 'transport';
@@ -1362,6 +1440,7 @@
       if (!(+f.area.value >= 1)) return formError(f, 'Enter the area in sq ft (a whole number above 0).');
       if (f.expectedEnd.value < f.start.value) return formError(f, 'Expected end date must be after the start date.');
       if (!(+f.budget.value >= 1)) return formError(f, 'Enter the total project budget in rupees.');
+      const pct = +f.progress.value; if (!(pct >= 0 && pct <= 100)) return formError(f, 'Work completed must be between 0 and 100%.');
       const phone = normPhone(f.cphone.value); if (!phone) return formError(f, PHONE_ERR);
       const dupe = db.projects.find((x) => x.id !== fstate.id && x.name.trim().toLowerCase() === f.name.value.trim().toLowerCase());
       if (dupe) return formError(f, `A site called “${dupe.name}” already exists.`);
@@ -1374,13 +1453,13 @@
       // categories left blank share whatever the filled-in ones have not used, in the usual proportions
       const rest = budget - sum(Object.values(bud)); const shares = sum(blank, (ct) => ct.share);
       if (rest > 0 && shares) { let left = rest; blank.forEach((ct, i) => { const v = i === blank.length - 1 ? left : Math.round((rest * ct.share) / shares / 1000) * 1000; bud[ct.id] = v; left -= v; }); }
-      const fields = { name: f.name.value.trim(), location: f.location.value.trim(), desc: f.desc.value.trim(), area: Math.round(+f.area.value || 0), client: c.id, start: f.start.value, expectedEnd: f.expectedEnd.value, budget };
+      const fields = { name: f.name.value.trim(), location: f.location.value.trim(), desc: f.desc.value.trim(), area: Math.round(+f.area.value || 0), client: c.id, start: f.start.value, expectedEnd: f.expectedEnd.value, budget, progress: Math.round(pct) };
       const editing = fstate.id; const pid = editing || newId('P');
       const docs = (fstate.docs || []).filter((d) => d.res).map((d) => docRecord(pid, d));
       docs.forEach((d) => touched.push(d.id));
       const nd = docs.length ? ` (${docs.length} ${docs.length === 1 ? 'document' : 'documents'})` : '';
       if (editing) {
-        fields.status = f.status.value; fields.actualEnd = fields.status === 'completed' ? (proj(editing).actualEnd || TODAY) : null;
+        fields.status = f.status.value; fields.actualEnd = fields.status === 'completed' ? (proj(editing).actualEnd || TODAY) : null; if (fields.status === 'completed') fields.progress = 100;
         editRec('projects', editing, fields); overlay.edit.projectBudgets ||= {}; overlay.edit.projectBudgets[editing] = bud;
         commit(`Site updated – ${fields.name}${nd}`);
       } else {
@@ -1415,20 +1494,20 @@
       const p = addRec('people', { id: newId('PP'), name: f.name.value.trim(), role: f.role.value, phone: f.phone.value.trim(), place: f.place.value.trim() });
       commit(`New person – ${p.name}`); done('Person added');
     },
-    // one record per worker per site per day; the day counts as full / half / none from the amount against the daily wage
+    // one payment for the day, plus a row for each worker who worked
     wages(f) {
-      const pid = f.pid.value; const date = f.date.value; let n = 0; let tot = 0;
-      for (const w of crewOn(pid, date)) {
-        const raw = f['w_' + w.id].value.trim(); const ex = attOn(w.id, pid, date);
-        if (raw === '' && !ex) continue;
-        if (raw !== '' && !(+raw >= 0)) return formError(f, `Enter a valid amount for ${w.name}.`);
-        const wage = raw === '' ? 0 : Math.round(+raw);
-        const status = wage <= 0 ? 'absent' : wage >= w.wage ? 'present' : 'half';
-        if (ex) { if (ex.wage !== wage || ex.status !== status) editRec('attendance', ex.id, { status, wage }); } else addRec('attendance', { id: newId('AT'), pid, wid: w.id, date, status, wage });
-        n++; tot += wage;
-      }
-      if (!n) return formError(f, 'Enter the wages for at least one worker.');
-      commit(`Wages – ${proj(pid).name}, ${dFmt(date)} (${n} workers, ${inr(tot)})`); done('Wages saved');
+      const { pid, date } = fstate; if (!f.total) return formError(f, 'Add workers to this site first.');
+      const on = [...f.querySelectorAll('[name="ww"]:checked')].map((b) => b.value); const amount = Math.round(+f.total.value || 0);
+      if (!on.length) return formError(f, 'Select the workers who worked on this day.');
+      const part = (id) => (f.each.checked ? Math.round(+f['a_' + id].value || 0) : 0);
+      if (on.some((id) => part(id) < 0)) return formError(f, 'An amount cannot be below zero.');
+      if (!(amount > 0)) return formError(f, 'Enter the total wages paid.');
+      const add = sum(on, part); if (add > amount) return formError(f, `The amounts for each worker add up to ${inr(add)}, more than the total.`);
+      const ex = dayEntry(pid, date); const desc = `Daily wages – ${on.length} worker${on.length === 1 ? '' : 's'}`; const id = ex ? ex.id : newId('PY'); const attachment = f.attachment.value;
+      if (ex) editRec('payments', id, { amount, mode: f.mode.value, desc, attachment }); else addRec('payments', { id, pid, date, amount, kind: 'wages', cat: 'labour', desc, mode: f.mode.value, common: true, attachment });
+      for (const a of ex ? dayCrew(ex) : []) if (!on.includes(a.wid)) editRec('attendance', a.id, { gone: true });
+      for (const wid of on) { const a = attOn(wid, pid, date); const v = { status: a && a.day ? a.status : 'present', wage: 0, amt: part(wid), day: id }; if (a) editRec('attendance', a.id, v); else addRec('attendance', { id: newId('AT'), pid, wid, date, ...v }); }
+      ui.wgKeep = null; commit(`Wages – ${proj(pid).name}, ${dFmt(date)} (${on.length} workers, ${inr(amount)})`); done('Wages saved');
     },
   };
 
@@ -1458,7 +1537,7 @@
     if (kind === 'site' || kind === 'pnl') {
       const pid = opt.site; const s = projectStats(pid); const p = s.p; const r = pnl(pid);
       R.title = kind === 'pnl' ? `${p.name} – ${p.status === 'completed' ? 'Final Profit & Loss Statement' : 'Profit & Loss (draft)'}` : `${p.name} – Site Financial Report`;
-      R.summary = [['Site', `${p.name}, ${p.location}`], ['Client', person(p.client).name], ['Status', `${p.status === 'completed' ? 'Completed ' + dFmt(p.actualEnd) : 'Active'}`], ['Start', dFmt(p.start)],
+      R.summary = [['Site', `${p.name}, ${p.location}`], ['Client', person(p.client).name], ['Status', `${p.status === 'completed' ? 'Completed ' + dFmt(p.actualEnd) : `${siteState(p)[0]}, ${siteProgress(p)}% complete`}`], ['Start', dFmt(p.start)],
         ['Area (sq ft)', p.area || ''], ['Estimated budget', p.budget], ['Income received', r.revenue], ['Partner loans', r.investment], ['Cash paid out', r.cashPaid],
         ['Pending supplier payments', r.supDue], ['Wages due', r.wageDue], ['Advances to recover', r.advBal], ['Final project cost', r.finalCost], [p.status === 'completed' ? 'Profit / Loss' : 'Profit so far', r.profit]];
       if (p.status !== 'completed') R.summary.push(['Budget used %', s.used], [s.over ? 'Over budget by' : 'Remaining budget', Math.abs(s.remaining)]);
@@ -1481,7 +1560,7 @@
       R.title = kind === 'worker' ? `Worker Payment Report – ${worker(opt.id).name}` : 'Worker Payment Report';
       if (kind === 'worker') {
         const w = worker(opt.id); R.summary = [['Worker', w.name], ['Trade', w.trade], ['Daily wage', w.wage], ['Phone', w.phone]];
-        R.sections.push({ name: 'Site-wise', cols: ['Site', 'Days', 'Earned', 'Wages paid', 'Advances', 'Recovered', 'Advance balance', 'Wages due'], rows: db.projects.map((p) => ({ p, l: workerLedger(w.id, p.id) })).filter((x) => x.l.earned || x.l.advances).map(({ p, l }) => [p.name, l.days, l.earned, l.salary, l.advances, l.recovered, l.advBal, l.due]) });
+        R.sections.push({ name: 'Site-wise', cols: ['Site', 'Days', 'Earned', 'Wages paid', 'Advances', 'Recovered', 'Advance balance', 'Wages due'], rows: db.projects.map((p) => ({ p, l: workerLedger(w.id, p.id) })).filter((x) => x.l.days || x.l.earned || x.l.advances).map(({ p, l }) => [p.name, l.days, l.earned, l.salary, l.advances, l.recovered, l.advBal, l.due]) });
         R.sections.push({ name: 'Payments', cols: ['Date', 'Site', 'Type', 'Details', 'Mode', 'Amount'], rows: db.payments.filter((x) => x.wid === w.id).map((x) => [dFmt(x.date), proj(x.pid).name, x.kind, x.desc, x.mode, x.amount]) });
       } else R.sections.push(workerSection(null));
     } else if (kind === 'funds') {
@@ -1503,13 +1582,13 @@
       for (const x of tp) { const k = x.paidTo || 'Not recorded'; const e = g.get(k) || { who: k, info: x.paidToInfo || '', veh: new Set(), n: 0, amt: 0 }; if (x.vehicle) e.veh.add(x.vehicle); e.n++; e.amt += x.amount; g.set(k, e); }
       const gr = [...g.values()].sort((a, b) => b.amt - a.amt);
       if (gr.length) R.sections.push({ name: 'Transport – who was paid', cols: ['Paid to', 'Details', 'Equipment / vehicle', 'Times', 'Amount'], rows: gr.map((e) => [e.who, e.info, [...e.veh].join(', '), e.n, e.amt]), total: ['Total', '', '', sum(gr, (e) => e.n), sum(gr, (e) => e.amt)] });
-      R.sections.push({ name: 'Payments', cols: ['Date', 'Site', 'Category', 'Details', 'Paid to', 'Mode', 'Amount'], rows: byP('payments', pid).filter((x) => inRange(x.date, pr.cur)).map((x) => [dFmt(x.date), proj(x.pid).name, cat(x.cat).en, x.desc || '', x.kind === 'supplier' ? supplier(x.sid).name : x.wid ? worker(x.wid).name : x.paidTo || '', x.mode, x.amount]) });
+      R.sections.push({ name: 'Payments', cols: ['Date', 'Site', 'Category', 'Details', 'Paid to', 'Mode', 'Amount'], rows: byP('payments', pid).filter((x) => inRange(x.date, pr.cur)).map((x) => [dFmt(x.date), proj(x.pid).name, cat(x.cat).en, x.desc || '', x.kind === 'supplier' ? supplier(x.sid).name : x.wid ? worker(x.wid).name : x.kind === 'wages' ? dayCrew(x).map((a) => worker(a.wid).name).join(', ') : x.paidTo || '', x.mode, x.amount]) });
     }
     return R;
   }
   function workerSection(pid) {
     const rows = [];
-    for (const w of db.workers) for (const p of db.projects) { if (pid && p.id !== pid) continue; const l = workerLedger(w.id, p.id); if (l.earned || l.advances) rows.push([w.name, w.trade, p.name, w.wage, l.days, l.earned, l.salary, l.advances, l.recovered, l.advBal, l.due]); }
+    for (const w of db.workers) for (const p of db.projects) { if (pid && p.id !== pid) continue; const l = workerLedger(w.id, p.id); if (l.days || l.earned || l.advances) rows.push([w.name, w.trade, p.name, w.wage, l.days, l.earned, l.salary, l.advances, l.recovered, l.advBal, l.due]); }
     return { name: 'Workers', cols: ['Worker', 'Trade', 'Site', 'Daily wage', 'Days', 'Earned', 'Wages paid', 'Advances', 'Recovered', 'Advance bal.', 'Wages due'], rows };
   }
   function exportXlsx(R) {
@@ -1544,75 +1623,73 @@
   // ================= actions =================
   const ACT = {
     back: () => back(),
-    fab: () => openSheet(`<div class="qa qa-sheet">
-      <button data-go="#/new/site"><span class="qa-ic navy">${icon('sites', 24)}</span>${t('Add Site')}</button><button data-go="#/new/receipt"><span class="qa-ic green">${icon('rupee', 24)}</span>${t('Receive Funds')}</button>
-      <button data-go="#/new/expense"><span class="qa-ic blue">${icon('receipt', 24)}</span>${t('Add Expense')}</button><button data-go="#/new/material"><span class="qa-ic orange">${icon('cart', 24)}</span>${t('Add Material')}</button>
-      <button data-go="#/new/supplier-payment"><span class="qa-ic green">${icon('truck', 24)}</span>${t('Pay Supplier')}</button>
-      <button data-act="workers-pick"><span class="qa-ic teal">${icon('hardhat', 24)}</span>${t('Add Workers')}</button><button data-act="wages-pick"><span class="qa-ic purple">${icon('users', 24)}</span>${t('Wages')}</button></div>`, { title: t('Quick Actions') }),
+    fab: () => openSheet(`<div class="qa qa-menu">
+      ${qaBtn('data-go="#/new/site"', 'sites', 'Add Site')}${qaBtn('data-go="#/new/receipt"', 'rupee', 'Receive Funds')}${qaBtn('data-go="#/new/expense"', 'receipt', 'Add Expense')}${qaBtn('data-go="#/new/material"', 'cart', 'Add Material')}
+      ${qaBtn('data-act="workers-pick"', 'hardhat', 'Add Workers')}${qaBtn('data-act="wages-pick"', 'users', 'Wages')}${qaBtn('data-go="#/new/supplier-payment"', 'truck', 'Pay Supplier')}</div>`, { title: t('Quick Actions'), cls: 'sheet-menu' }),
     'close-sheet': () => closeSheet(),
     // Wages from Home or the + menu: choose the site first (straight in when there is only one active site)
     'wages-pick': (el) => {
       const sites = activeProjects(); if (el.dataset.site || sites.length === 1) return go(`#/wages?site=${el.dataset.site || sites[0].id}`);
-      if (!sites.length) return toast('No active sites');
+      if (!sites.length) return toast('No sites are On Going');
       openSheet(`<div class="card list flat">${sites.map((p) => { const n = crewOn(p.id, TODAY).length; const marked = byP('attendance', p.id).some((a) => a.date === TODAY);
         return `<button class="li" data-go="#/wages?site=${p.id}"><span class="li-ic tone-purple">${icon('sites', 20)}</span><span class="li-main"><b>${esc(p.name)}</b><span>${n} ${n === 1 ? t('Worker') : t('Workers')} · ${esc(p.location)}</span></span>${n ? (marked ? `<span class="spill ok"><i></i>${t('Entered')}</span>` : `<span class="spill nm"><i></i>${t('Not entered')}</span>`) : ''}</button>`; }).join('')}</div>`, { title: `${t('Wages')} – ${t('Choose site')}` });
     },
     // Quick Actions → Add Workers: choose the site first, then the same pop-up as the site page
     'workers-pick': () => {
-      const sites = activeProjects(); if (!sites.length) return toast('No active sites');
+      const sites = activeProjects(); if (!sites.length) return toast('No sites are On Going');
       if (sites.length === 1) return addWorkersSheet(sites[0].id);
       openSheet(`<p class="small muted pool-sub">${t('Choose the site to add workers to.')}</p><div class="card list flat">${sites.map((p) => { const n = crewOn(p.id, TODAY).length;
         return `<button class="li" data-act="add-workers" data-site="${p.id}"><span class="li-ic tone-teal">${icon('sites', 20)}</span><span class="li-main"><b>${esc(p.name)}</b><span>${n} ${n === 1 ? t('Worker') : t('Workers')} · ${esc(p.location)}</span></span>${icon('chevron', 18, 'muted')}</button>`; }).join('')}</div>`, { title: `${t('Add Workers')} – ${t('Choose site')}` });
     },
     'funds-tab': (el) => { ui.fundsTabPid = el.dataset.pid; ui.fundsTab = el.dataset.v; render({ keepScroll: true }); },
-    'mem-mark': (el) => {
-      const { pid, d: date, w: wid, v: status } = el.dataset; const w = worker(wid); const wage = status === 'present' ? w.wage : 0;
-      const ex = attOn(wid, pid, date); if (ex && ex.status === status) return;
-      if (ex) editRec('attendance', ex.id, { status, wage }); else addRec('attendance', { id: newId('AT'), pid, wid, date, status, wage });
-      ui.memPid = pid; ui.memDate = date; commit(`Attendance – ${w.name} ${status}, ${dFmt(date)}`); render({ keepScroll: true });
-    },
-    'mem-all': (el) => {
-      const { pid, d: date } = el.dataset; let n = 0;
-      for (const w of crewOn(pid, date)) if (!attOn(w.id, pid, date)) { addRec('attendance', { id: newId('AT'), pid, wid: w.id, date, status: 'present', wage: w.wage }); n++; }
-      ui.memPid = pid; ui.memDate = date; commit(`Attendance – ${proj(pid).name}, ${dFmt(date)} (${n} present)`); toast(`${n} marked present`); render({ keepScroll: true });
-    },
-    'mem-day': (el) => { const p = proj(el.dataset.pid); const last = p.status === 'completed' ? p.actualEnd : TODAY; let d = addDays(el.dataset.d, +el.dataset.v); if (d > last) d = last; if (d < p.start) d = p.start; ui.memPid = p.id; ui.memDate = d; render({ keepScroll: true }); },
+    'wg-all': (el) => { ui.wgAll = el.dataset.pid; render({ keepScroll: true }); },
+    'wg-date': (el) => { keepWages(); replaceTo(`#/wages?site=${fstate.pid}&date=${el.dataset.v}`); },
+    'wg-every': (el) => { const b = [...el.closest('form').querySelectorAll('[name="ww"]')]; const v = !b.every((x) => x.checked); b.forEach((x) => { x.checked = v; }); wagesSummary(el); formError(el.closest('form'), ''); },
+    'wages-del': (el) => { const p = db.payments.find((x) => x.id === el.dataset.id); openSheet(`<p>Delete the wages of ${inr(p.amount)} for ${esc(proj(p.pid).name)} on ${dFmt(p.date)}? This cannot be undone.</p><div class="two"><button class="btn ghost" data-act="close-sheet">${t('Cancel')}</button><button class="btn danger" data-act="wages-del-yes" data-id="${p.id}">${t('Delete')}</button></div>`, { title: 'Delete wages' }); },
+    'wages-del-yes': (el) => { const p = db.payments.find((x) => x.id === el.dataset.id); for (const a of dayCrew(p)) editRec('attendance', a.id, { gone: true }); editRec('payments', p.id, { gone: true }); ui.wgKeep = null; commit(`Wages deleted – ${proj(p.pid).name}, ${dFmt(p.date)}`); closeSheet(); toast('Wages deleted'); fstate.dirty = false; render({ force: true }); },
 
     'client-add': () => {
       openSheet(`<form class="form" data-sheet="client" novalidate>
-        ${field(t('Client name') + ' *', inp('cname', 'text', '', 'required maxlength="80" autocomplete="off" placeholder="Full name"'))}
-        ${field(t('Client phone number') + ' *', inp('cphone', 'tel', '', 'inputmode="tel" autocomplete="off" required placeholder="e.g. 94471 23456"'))}
-        ${field(t('Client address'), '<textarea name="caddr" rows="2" maxlength="300" placeholder="House name, street, place, PIN"></textarea>')}
-        ${field(t('Additional client details'), '<textarea name="cnotes2" rows="2" maxlength="500" placeholder="e.g. email, alternate number, PAN"></textarea>')}
+        ${field(t('Client name') + ' *', inp('cname', 'text', '', 'required maxlength="80" autocomplete="off"'))}
+        ${field(t('Client phone number') + ' *', inp('cphone', 'tel', '', 'inputmode="tel" autocomplete="off" required'))}
+        ${field(t('Client address'), '<textarea name="caddr" rows="2" maxlength="300"></textarea>')}
+        ${field(t('Additional client details'), '<textarea name="cnotes2" rows="2" maxlength="500"></textarea>')}
         <div class="form-err" role="alert"></div>
         <div class="form-actions"><button type="button" class="btn ghost" data-act="close-sheet">${t('Cancel')}</button><button type="submit" class="btn primary">${t('Save client')}</button></div></form>`, { title: t('Add Client'), cls: 'sheet-form' });
-      setTimeout(() => { const n = document.querySelector('#sheet [name="cname"]'); if (n) n.focus(); }, 250);
     },
-    'add-workers': (el) => addWorkersSheet(el.dataset.site),
+    'add-workers': (el) => { keepWages(); addWorkersSheet(el.dataset.site); },
     'mat-add': (el) => {
-      const f = el.closest('form'); const sid = f && f.sid ? f.sid.value : '';
-      const groups = [['Cement', t('Cement')], ['Sand', t('Sand')], ['Metal', t('Metal')], ['Steel', t('Steel')], ['Bricks', t('Bricks')], ['Tiles', t('Tiles')], ['Wood', t('Wood')], ['Other', t('Other')]];
+      const f = el.closest('form'); const sid = f && f.sid && f.sid.value !== NO_SUP.id ? f.sid.value : ''; const grp = f && f.mgrp && f.mgrp.value ? f.mgrp.value : 'Other';
+      const groups = MAT_GROUPS.map((g) => [g, t(g)]);
       openSheet(`<form class="form" data-sheet="mat" novalidate>
-        ${field(t('Material name') + ' *', inp('mname', 'text', '', 'required maxlength="50" autocomplete="off" placeholder="e.g. White cement, PVC pipe 4 inch"'))}
-        <div class="two">${field(t('Unit') + ' *', sel('munit', MAT_UNITS.map((u) => [u, u]), 'Nos'))}${field(t('Rate') + ' (₹) *', inp('mrate', 'number', '', 'required min="0.01" step="any" inputmode="decimal" placeholder="Per unit"'))}</div>
-        <div class="two">${field(t('Type'), sel('mgroup', groups, 'Other'))}${field(t('Usual supplier'), sel('msup', db.suppliers.map((x) => [x.id, x.name]), sid))}</div>
+        ${field(t('Material name') + ' *', inp('mname', 'text', '', 'required maxlength="50" autocomplete="off"'))}
+        <div class="two">${field(t('Unit') + ' *', sel('munit', MAT_UNITS.map((u) => [u, u]), 'Nos'))}${field(t('Rate') + ' (₹)', inp('mrate', 'number', '', 'min="0" step="any" inputmode="decimal"'))}</div>
+        <div class="two">${field(t('Category'), sel('mgroup', groups, grp))}${field(t('Usual supplier'), sel('msup', [['', t('Not specified')]].concat(db.suppliers.filter((x) => x.id !== NO_SUP.id).map((x) => [x.id, x.name])), sid))}</div>
         <div class="form-err" role="alert"></div>
         <div class="form-actions"><button type="button" class="btn ghost" data-act="close-sheet">${t('Cancel')}</button><button type="submit" class="btn primary">${t('Add material')}</button></div></form>`, { title: t('Add new material'), cls: 'sheet-form' });
-      setTimeout(() => { const n = document.querySelector('#sheet [name="mname"]'); if (n) n.focus(); }, 250);
     },
     'cat-add': (el) => {
       const exp = !!(el && el.closest('form[data-form="expense"]'));
       openSheet(`<form class="form" data-sheet="cat" novalidate>
-        ${field(t('Category name') + ' *', inp('catname', 'text', '', 'required maxlength="40" autocomplete="off" placeholder="e.g. Interior works, Landscaping"'), 'Added to the budget of every site and to the expense categories.')}
+        ${field(t('Category name') + ' *', inp('catname', 'text', '', 'required maxlength="40" autocomplete="off"'), 'Added to the budget of every site and to the expense categories.')}
         <div class="form-err" role="alert"></div>
         <div class="form-actions"><button type="button" class="btn ghost" data-act="close-sheet">${t('Cancel')}</button><button type="submit" class="btn primary">${t('Add category')}</button></div></form>`, { title: exp ? t('Add new category') : t('Add budget category'), cls: 'sheet-form' });
-      setTimeout(() => { const n = document.querySelector('#sheet [name="catname"]'); if (n) n.focus(); }, 250);
     },
     'supplier-add': (el) => { saveDraft(el.closest('form')); go('#/new/supplier?return=1'); },
     'amt-auto': (el) => { fstate.amtManual = false; FORM_UPDATE.material(el.closest('form')); },
     'doc-draft-del': (el) => { fstate.docs.splice(+el.dataset.i, 1); refreshDocDraft(); },
     'doc-open': (el) => openViewer(el.dataset.id),
     'viewer-close': () => closeViewer(),
+    'photo-open': (el) => openPhotos(sitePhotos(proj(el.dataset.pid)), +el.dataset.i),
+    'photo-close': () => closePhotos(),
+    'photo-step': (el) => stepPhoto(+el.dataset.v),
+    'photo-zoom': (el) => zoomPhoto(+el.dataset.v),
+    'bill-open': (el) => { const r = db.materialReceipts.find((x) => x.id === el.dataset.id); openPhotos([{ src: r.attachment, name: `${mat(r.items[0].mat).short} – ${t('Bill')}`, meta: dFmt(r.date) }]); },
+    'pay-shot': (el) => { const p = db.payments.find((x) => x.id === el.dataset.id); openPhotos([{ src: p.attachment, name: p.kind === 'wages' ? t('GPay screenshot') : t('Bill'), meta: `${inr(p.amount)} · ${dFmt(p.date)}` }]); },
+    'shot-view': (el) => openPhotos([{ src: el.closest('form').attachment.value, name: t('GPay screenshot'), meta: dFmt(fstate.date) }]),
+    'shot-del': (el) => { el.closest('form').attachment.value = ''; wagesSummary(el); },
+    'photo-del': (el) => openSheet(`<p>Delete this photo from ${esc(proj(DOCS.get(el.dataset.id).pid).name)}? This cannot be undone.</p><div class="two"><button class="btn ghost" data-act="close-sheet">${t('Cancel')}</button><button class="btn danger" data-act="photo-del-yes" data-id="${el.dataset.id}">${t('Delete')}</button></div>`, { title: 'Delete photo' }),
+    'photo-del-yes': async (el) => { const { id } = el.dataset; await DOCS.remove(id); touched.push(id); commit('Photo deleted'); closeSheet(); closePhotos(); toast('Photo deleted'); render({ keepScroll: true }); },
     'viewer-zoom': (el) => el.closest('.vw-body').classList.toggle('zoom'),
     'doc-dl': (el) => { const d = DOCS.get(el.dataset.id); saveBlob(d.blob, docFile(d)); },
     'doc-pdf': (el) => { const d = DOCS.get(el.dataset.id); docsPdf([d], `${proj(d.pid).name} ${d.name}`); },
@@ -1636,7 +1713,7 @@
     'mat-group': (el) => { ui.matGroup = el.dataset.v; ui.matLimit = 30; render({ keepScroll: true }); },
     'mat-more': () => { ui.matLimit += 30; render({ keepScroll: true }); },
     'mat-search': () => { ui.matSearch = !ui.matSearch; if (!ui.matSearch) ui.matQuery = ''; render({ keepScroll: true }); const i = document.querySelector('[data-bind="matQuery"]'); if (i) i.focus(); },
-    'mat-site': (el) => { ui.matSite = el.dataset.v; ui.matGroup = 'All'; go('#/materials'); },
+    'mat-top': (el) => { ui.matPick = ui.matPick === el.dataset.v ? '' : el.dataset.v; ui.matGroup = 'All'; ui.matLimit = 30; render({ keepScroll: true }); },
     'mr-detail': (el) => mrDetail(el.dataset.id),
     'fin-period': (el) => { ui.finPeriod = el.dataset.v; render({ keepScroll: true }); },
     'funds-site': (el) => { ui.fundsSite = el.dataset.v; ui.fundsPay = null; go('#/funds'); },
@@ -1674,7 +1751,7 @@
       e.preventDefault(); closeSheet();
       // reviewer shortcuts in the side panel skip the PIN screen
       if (el.closest('.side') && !/splash|login/.test(el.dataset.go)) sessionStorage.setItem('cf-unlocked', '1');
-      go(el.dataset.go); return;
+      openEntry(el.dataset.go); return;
     }
     const fn = ACT[el.dataset.act]; if (fn) { e.preventDefault(); fn(el, e); }
   });
@@ -1683,15 +1760,15 @@
     if (el.dataset.act && ACT[el.dataset.act]) return ACT[el.dataset.act](el, e);
     if (el.dataset.attach !== undefined) return handleAttach(el);
     if (el.dataset.wphoto !== undefined) return handleWorkerPhoto(el);
-    if (el.dataset.actChange === 'wages-reload') { const f = el.closest('form'); if (el.value) replaceTo(`#/wages?site=${f.pid.value}&date=${el.value}`); return; }
+    if (el.dataset.actChange === 'wages-reload') { const f = el.closest('form'); if (f.date.value) { keepWages(); replaceTo(`#/wages?site=${f.pid.value}&date=${f.date.value}`); } return; }
     if (el.dataset.rdate) { // typing a From / To date switches Reports to a custom range
       const cur = repRange() || {}; let from = el.dataset.rdate === 'from' ? el.value : cur.from || ''; let to = el.dataset.rdate === 'to' ? el.value : cur.to || '';
       if (from && to && from > to) [from, to] = [to, from];
       ui.rp = 'custom'; ui.rFrom = from; ui.rTo = to; render({ keepScroll: true }); return;
     }
-    if (el.dataset.memdate) { if (el.value) { ui.memPid = el.dataset.memdate; ui.memDate = el.value; render({ keepScroll: true }); } return; }
     if (el.dataset.docpick !== undefined) return handleDocPick(el);
-    if (el.dataset.bind && el.type !== 'search') { ui[el.dataset.bind] = el.value; if (el.dataset.bind === 'fundsSite') ui.fundsPay = null; render({ keepScroll: true }); return; }
+    if (el.dataset.photopick !== undefined) return handlePhotoPick(el);
+    if (el.dataset.bind && el.type !== 'search') { ui[el.dataset.bind] = el.value; if (el.dataset.bind === 'fundsSite') ui.fundsPay = null; if (el.dataset.bind === 'matSite') { ui.matPick = ''; ui.matLimit = 30; } render({ keepScroll: true }); return; }
     onFormInput(e);
   });
   document.addEventListener('input', (e) => {
@@ -1725,7 +1802,7 @@
         for (const a of db.assignments.filter((x) => x.wid === wid && x.pid !== pid && x.from <= TODAY && (!x.to || x.to >= TODAY))) editRec('assignments', a.id, { to: a.from > yday ? a.from : yday });
         addRec('assignments', { id: newId('AS'), wid, pid, from: TODAY, to: null });
       }
-      commit(`Workers added – ${proj(pid).name} (${ids.length})`); closeSheet(); render({ keepScroll: true });
+      commit(`Workers added – ${proj(pid).name} (${ids.length})`); if (app.querySelector('form[data-form="wages"]')) keepWages(); closeSheet(); render({ keepScroll: true, force: true });
       toast(ids.length === 1 ? `${worker(ids[0]).name} added to ${proj(pid).name}` : `${ids.length} workers added to ${proj(pid).name}`);
     },
     client(f) {
@@ -1747,15 +1824,15 @@
       toast(`${c.name} added and selected`);
     },
     mat(f) {
-      const err = required(f, ['mname', 'mrate']); if (err) return formError(f, err);
-      const name = f.mname.value.trim().replace(/\s+/g, ' '); const rate = Math.round(+f.mrate.value * 100) / 100;
-      if (!(rate > 0)) return formError(f, 'Enter the rate per unit.');
+      const err = required(f, ['mname']); if (err) return formError(f, err);
+      const name = f.mname.value.trim().replace(/\s+/g, ' '); const rate = Math.round((+f.mrate.value || 0) * 100) / 100;
+      if (rate < 0) return formError(f, 'The rate cannot be below zero.');
       if (SEED.materials.some((m) => m.name.toLowerCase() === name.toLowerCase() || m.short.toLowerCase() === name.toLowerCase())) return formError(f, 'This material already exists.');
       const m = { id: 'mx' + Date.now().toString(36), name, short: name, ml: name, group: f.mgroup.value, unit: f.munit.value, supplier: f.msup.value, rate, lots: [], custom: true };
       (overlay.mats ||= []).push(m); touched.push(m.id); commit(`New material – ${name} (${m.unit})`); closeSheet();
       const mf = document.querySelector('form[data-form="material"]');
       if (mf) {
-        mf.mat.add(new Option(`${m.name} (${m.unit})`, m.id)); mf.mat.value = m.id; mf.mat.dispatchEvent(new Event('change', { bubbles: true }));
+        mf.mgrp.value = m.group; FORM_UPDATE.material(mf, mf.mgrp); mf.mat.value = m.id; mf.mat.dispatchEvent(new Event('change', { bubbles: true }));
         mf.mat.classList.add('flash'); setTimeout(() => mf.mat.classList.remove('flash'), 1600);
       }
       toast(`“${name}” added and selected`);
@@ -1829,11 +1906,93 @@
       ${docPickers('site', p.id)}
       ${docs.some((d) => d.mime === 'image/jpeg') ? `<div class="two"><button class="btn ghost" data-act="docs-pdf" data-pid="${p.id}">${icon('download', 18)} ${t('All as PDF')}</button><button class="btn ghost" data-act="docs-print" data-pid="${p.id}">${icon('printer', 18)} ${t('Print all')}</button></div>` : ''}</div>`;
     if (!docs.length) return head + `<div class="card">${empty(t('No documents yet. Add photos of the signed contract, approved plans or permits.'), 'file')}</div>`;
-    const groups = DOC_KINDS.map(([k]) => [k, docs.filter((d) => d.kind === k)]).filter(([, l]) => l.length);
-    return head + groups.map(([k, l]) => `<div class="card">${sectionHead(`${docKind(k)} <span class="muted small">${l.length}</span>`)}<div class="doc-grid">${l.map((d) => `<button class="doc-card" data-act="doc-open" data-id="${d.id}">
-        <span class="doc-th">${d.thumb ? `<img src="${d.thumb}" alt="">` : `<span class="doc-pdf">${icon('file', 30)}<b>PDF</b></span>`}</span>
-        <b>${esc(d.name)}</b><small>${dShort(d.date)} · ${DOCS.kb(d.size)}</small>${isPending(d.id) ? `<span class="tag pend">${icon('cloudOff', 12)}${t('Waiting to upload')}</span>` : `<span class="tag good">${icon('cloudCheck', 12)}${t('Uploaded')}</span>`}</button>`).join('')}</div></div>`).join('');
+    const order = DOC_KINDS.map(([k]) => k);
+    return head + `<div class="card list">${docs.slice().sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind)).map((d) => { const pdf = d.mime === 'application/pdf';
+      return `<button class="li act doc-row" data-act="doc-open" data-id="${d.id}"><span class="li-ic ${pdf ? 'tone-red' : 'tone-blue'}">${icon(pdf ? 'file' : 'image', 15)}</span>
+        <span class="li-main"><b>${esc(d.name)}</b><span>${docKind(d.kind)} · ${pdf ? 'PDF' : 'JPG'} · ${DOCS.kb(d.size)}</span></span><span class="li-amt"><small>${isPending(d.id) ? `<span class="act-pend" title="${t('Waiting to upload')}">${icon('cloudOff', 11)}</span> ` : ''}${dShort(d.date)}</small></span></button>`; }).join('')}</div>`;
   }
+  // ---------- site photo gallery ----------
+  const PHOTO_SIZE = { edge: 1600, min: 1280, target: 300 * 1024 };
+  // sample photos for the four sample sites: [image, caption, date], newest first. Photos added by the user come before them.
+  const SAMPLE_WH = { site: [800, 450], mat: [240, 240], g: [800, 600], 'g-excavation': [800, 533], 'g-mixer': [800, 533], 'g-nearly': [800, 450], 'g-plaster2': [600, 800] };
+  const SAMPLE_PHOTOS = {
+    P1: [['site-p1', 'Front wall and arch', '2026-12-08'], ['g-plaster2', 'Plastering the outer wall', '2026-12-02'], ['mat-wood', 'Door and window timber', '2026-11-24'], ['mat-bricks', 'Bricks for the walls', '2026-10-12'], ['mat-cement', 'Cement stock', '2026-09-03'], ['g-mixing', 'Mixing concrete for the slab', '2026-08-12'], ['mat-steel', 'Steel bars for columns', '2026-07-18'], ['mat-m40', '40 mm metal unloaded', '2026-06-09']],
+    P2: [['site-p2', 'Ground floor brickwork', '2026-12-05'], ['g-walls', 'Brick walls going up', '2026-11-10'], ['mat-blocks', 'Solid blocks delivered', '2026-10-20'], ['g-mixer', 'Concrete mixer on site', '2026-09-08'], ['mat-steel', 'Steel bars for the slab', '2026-08-11'], ['mat-m20', '20 mm metal checked', '2026-06-25'], ['g-rebar', 'Column footings and steel', '2026-05-12'], ['mat-cement', 'Cement stock', '2026-04-16']],
+    P3: [['site-p3', 'Foundation stone work', '2026-12-04'], ['g-beams', 'Foundation beams', '2026-11-27'], ['mat-steel', 'Steel bars for the belt', '2026-11-19'], ['g-basement', 'Basement work', '2026-10-20'], ['mat-m40', '40 mm metal unloaded', '2026-10-06'], ['g-trenches', 'Footing trenches', '2026-09-28'], ['g-excavation', 'Excavation', '2026-09-17'], ['mat-cement', 'Cement stock', '2026-09-15']],
+    P4: [['g-finished', 'Finished house', '2026-03-28'], ['site-p4', 'Finished front view', '2026-03-26'], ['g-entrance', 'Entrance and gate', '2026-03-20'], ['mat-tiles', 'Floor tiles delivered', '2026-02-10'], ['g-nearly', 'Painting done, yard work left', '2026-01-22'], ['mat-wood', 'Timber for doors', '2025-12-15'], ['mat-bricks', 'Bricks for the walls', '2025-10-08'], ['mat-m20', '20 mm metal checked', '2025-07-21'], ['mat-steel', 'Steel bars for columns', '2025-06-30']],
+  };
+  const sitePhotos = (p) => DOCS.photos(p.id).slice().reverse().map((d) => ({ id: d.id, blob: d.blob, thumb: d.thumb, w: d.w, h: d.h, name: d.name, meta: `${dFmt(d.date)} · ${DOCS.kb(d.size)}` }))
+    .concat((SAMPLE_PHOTOS[p.id] || []).map(([f, name, date]) => ({ f, name, date, wh: SAMPLE_WH[f] || SAMPLE_WH[f.split('-')[0]] })).map(({ f, name, date, wh }) => ({ src: `img/${f}.jpg`, thumb: `img/${f}.jpg`, w: wh[0], h: wh[1], name, meta: `${dFmt(date)} · Sample photo` })));
+  function siteGallery(p) {
+    const ph = sitePhotos(p);
+    return `<div class="card gal-card">${sectionHead(`${t('Photo Gallery')} <span class="muted small">${ph.length}</span>`, `<span class="gal-add"><label class="mini-btn">${icon('camera', 14)} ${t('Camera')}<input type="file" accept="image/*" capture="environment" data-photopick="${p.id}"></label><label class="mini-btn">${icon('image', 14)} ${t('Upload')}<input type="file" accept="image/*" multiple data-photopick="${p.id}"></label></span>`)}
+      ${ph.length ? `<div class="gal">${ph.map((x, i) => { const ar = Math.max(0.5, Math.min(2.4, (x.w || 4) / (x.h || 3))); return `<button style="flex:${ar.toFixed(3)} 1 ${Math.round(ar * 100)}px" data-act="photo-open" data-pid="${p.id}" data-i="${i}" aria-label="${t('Open photo')} ${i + 1}"><img src="${x.thumb}" alt="${esc(x.name)}" loading="lazy"></button>`; }).join('')}<i></i></div>` : `<p class="muted small gal-none">${t('No photos yet. Take a photo or upload from your phone.')}</p>`}${SAMPLE_PHOTOS[p.id] ? '<a class="gal-cr" href="#/credits">Sample photo credits</a>' : ''}</div>`;
+  }
+  async function handlePhotoPick(input) {
+    const files = [...(input.files || [])]; input.value = ''; if (!files.length) return;
+    const p = proj(input.dataset.photopick); let before = 0; let after = 0; let n = 0; const bad = [];
+    toast(files.length > 1 ? `Compressing ${files.length} photos…` : t('Compressing…'));
+    for (const file of files) {
+      try {
+        if (/pdf/i.test(file.type)) throw new Error('unreadable');
+        const res = await DOCS.compress(file, PHOTO_SIZE); const rec = docRecord(p.id, { name: 'Site photo', kind: 'photo', res });
+        await DOCS.put(rec); touched.push(rec.id); n++; before += res.origSize; after += res.size;
+      } catch (e) { bad.push(e.message === 'unreadable' ? `${file.name}: could not be read` : e.message); }
+    }
+    if (n) { commit(`Photos – ${p.name} (${n})`); render({ keepScroll: true }); }
+    if (bad.length) return toast(`${n ? `${n} saved. ` : ''}${bad[0]}`, false);
+    toast(`${n} ${n === 1 ? 'photo' : 'photos'} saved · ${DOCS.kb(after)}${before > after ? ` (was ${DOCS.kb(before)})` : ''}`);
+  }
+  // full-screen viewer: swipe or arrows to move, pinch / double tap / wheel / buttons to zoom, drag to pan
+  let pv = null;
+  function openPhotos(items, i = 0) {
+    closeViewer(); closeSheet(); if (!items.length) return;
+    const el = document.createElement('div'); el.id = 'viewer'; el.className = 'viewer pv'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', t('Photo Gallery'));
+    el.innerHTML = `<div class="vw-bar"><button class="icon-btn glass" data-act="photo-close" aria-label="Close">${icon('x')}</button><div class="vw-t"><b></b><small></small></div><button class="icon-btn glass" data-act="photo-zoom" data-v="0.67" aria-label="Zoom out">−</button><button class="icon-btn glass" data-act="photo-zoom" data-v="1.5" aria-label="Zoom in">+</button></div>
+      <div class="pv-stage"><img alt="" draggable="false"></div>
+      <button class="pv-nav prev" data-act="photo-step" data-v="-1" aria-label="Previous photo">${icon('back', 20)}</button><button class="pv-nav next" data-act="photo-step" data-v="1" aria-label="Next photo">${icon('back', 20)}</button><div class="vw-actions"></div>`;
+    app.appendChild(el); history.pushState({ photo: 1 }, ''); // the phone's Back button closes the photo
+    pv = { items, i, el, img: el.querySelector('img'), stage: el.querySelector('.pv-stage'), s: 1, x: 0, y: 0 };
+    photoGestures(pv); showPhoto();
+  }
+  function showPhoto() {
+    const it = pv.items[pv.i]; const n = pv.items.length; if (viewerUrl) { URL.revokeObjectURL(viewerUrl); viewerUrl = null; }
+    pv.img.src = it.blob ? (viewerUrl = URL.createObjectURL(it.blob)) : it.src; pv.img.alt = it.name; pv.s = 1; pv.x = pv.y = 0; placePhoto();
+    pv.el.querySelector('.vw-t b').textContent = it.name; pv.el.querySelector('.vw-t small').textContent = [n > 1 ? `${pv.i + 1} / ${n}` : '', it.meta].filter(Boolean).join(' · ');
+    pv.el.querySelector('.prev').hidden = pv.i === 0; pv.el.querySelector('.next').hidden = pv.i === n - 1;
+    pv.el.querySelector('.vw-actions').innerHTML = it.id ? `<button data-act="doc-dl" data-id="${it.id}">${icon('download', 18)}<span>${t('Download')}</span></button><button data-act="doc-share" data-id="${it.id}">${icon('share', 18)}<span>${t('Share')}</span></button><button data-act="photo-del" data-id="${it.id}" class="danger">${icon('trash', 18)}<span>${t('Delete')}</span></button>` : '';
+  }
+  function placePhoto() {
+    const w = pv.stage.clientWidth; const h = pv.stage.clientHeight; const mx = Math.max(0, (pv.img.offsetWidth * pv.s - w) / 2); const my = Math.max(0, (pv.img.offsetHeight * pv.s - h) / 2);
+    pv.x = Math.max(-mx, Math.min(mx, pv.x)); pv.y = Math.max(-my, Math.min(my, pv.y)); pv.img.style.transform = `translate(${pv.x}px, ${pv.y}px) scale(${pv.s})`; pv.stage.classList.toggle('zoomed', pv.s > 1);
+  }
+  function zoomPhoto(k, cx, cy) { // keep the point under the finger in place
+    const r = pv.stage.getBoundingClientRect(); const px = (cx ?? r.left + r.width / 2) - r.left - r.width / 2; const py = (cy ?? r.top + r.height / 2) - r.top - r.height / 2;
+    const s = Math.max(1, Math.min(5, pv.s * k)); const f = s / pv.s; pv.x = px - (px - pv.x) * f; pv.y = py - (py - pv.y) * f; pv.s = s; placePhoto();
+  }
+  function stepPhoto(d) { const i = pv.i + d; if (i < 0 || i >= pv.items.length) return; pv.i = i; showPhoto(); }
+  function photoGestures(v) {
+    const pts = new Map(); let start = null; let moved = false; let pinched = false; let tap = 0; const st = v.stage;
+    const two = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 }; };
+    st.addEventListener('pointerdown', (e) => { try { st.setPointerCapture(e.pointerId); } catch (_) { /* pointer already gone */ } if (!pts.size) { moved = pinched = false; start = { x: e.clientX, y: e.clientY }; } pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pts.size === 2) pinched = true; });
+    st.addEventListener('pointermove', (e) => {
+      const p = pts.get(e.pointerId); if (!p) return; const was = pts.size === 2 ? two() : null; const dx = e.clientX - p.x; const dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+      if (was) { const now = two(); v.x += now.cx - was.cx; v.y += now.cy - was.cy; zoomPhoto(now.d / was.d, now.cx, now.cy); return; }
+      if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8) moved = true;
+      if (v.s > 1) { v.x += dx; v.y += dy; placePhoto(); } else if (!pinched) v.img.style.transform = `translateX(${e.clientX - start.x}px)`;
+    });
+    const end = (e) => {
+      if (!pts.delete(e.pointerId) || pts.size) return; const dx = e.clientX - start.x;
+      if (v.s === 1 && moved && !pinched && e.type === 'pointerup' && Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(e.clientY - start.y)) { const i = v.i; stepPhoto(dx < 0 ? 1 : -1); if (v.i !== i) return; }
+      placePhoto(); if (moved || pinched) return;
+      if (e.timeStamp - tap < 320) { tap = 0; zoomPhoto(v.s > 1 ? 0.01 : 2.5, e.clientX, e.clientY); } else tap = e.timeStamp;
+    };
+    st.addEventListener('pointerup', end); st.addEventListener('pointercancel', end);
+    st.addEventListener('wheel', (e) => { e.preventDefault(); zoomPhoto(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX, e.clientY); }, { passive: false });
+  }
+  const closePhotos = () => { if (pv) { closeViewer(); history.back(); } };
+  window.addEventListener('popstate', () => { if (pv) closeViewer(); });
+  document.addEventListener('keydown', (e) => { if (!pv || document.getElementById('sheet')) return; if (e.key === 'Escape') closePhotos(); else if (e.key === 'ArrowRight') stepPhoto(1); else if (e.key === 'ArrowLeft') stepPhoto(-1); });
   const fileSlug = (s) => String(s).replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 60) || 'document';
   function saveBlob(blob, name) {
     if (EMBEDDED) { toast('This preview cannot download files. Open the app from its own address.'); return; }
@@ -1854,7 +2013,7 @@
     window.print(); setTimeout(() => urls.forEach((u) => URL.revokeObjectURL(u)), 60000);
   }
   let viewerUrl = null;
-  function closeViewer() { const v = document.getElementById('viewer'); if (v) v.remove(); if (viewerUrl) { URL.revokeObjectURL(viewerUrl); viewerUrl = null; } }
+  function closeViewer() { pv = null; const v = document.getElementById('viewer'); if (v) v.remove(); if (viewerUrl) { URL.revokeObjectURL(viewerUrl); viewerUrl = null; } }
   function openViewer(id) {
     const d = DOCS.get(id); if (!d) return; closeViewer(); closeSheet();
     viewerUrl = URL.createObjectURL(d.blob); const isImg = d.mime === 'image/jpeg';
@@ -1893,19 +2052,22 @@
       const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); const data = c.toDataURL('image/jpeg', 0.7);
       f.attachment.value = data; const pv = f.querySelector('.att-prev'); pv.src = data; pv.hidden = false; URL.revokeObjectURL(url);
+      if (f.dataset.form === 'wages') wagesSummary(input);
+      const nm = f.querySelector('.att-prev'); nm.scrollIntoView({ block: 'nearest' });
       toast(`Photo attached (${Math.round((data.length * 0.75) / 1024)} KB after compression)`);
     };
-    img.src = url;
+    img.onerror = () => { URL.revokeObjectURL(url); toast('Could not read that image', false); };
+    img.src = url; input.value = '';
   }
 
   // ================= render =================
   let lastRoute = '';
-  function render({ keepScroll = false } = {}) {
+  function render({ keepScroll = false, force = false } = {}) {
     const r = route();
     const locked = !sessionStorage.getItem('cf-unlocked');
     if (locked && !['splash', 'login'].includes(r.name)) { replaceTo('#/splash'); return; }
     const key = location.hash;
-    if (keepScroll && key === lastRoute && (r.name === 'new' || r.name === 'edit') && app.querySelector('form[data-form]')) { refreshSyncChip(); return; }
+    if (keepScroll && !force && key === lastRoute && ['new', 'edit', 'wages', 'attendance'].includes(r.name) && app.querySelector('form[data-form]')) { refreshSyncChip(); return; }
     const sc = app.querySelector('.scroll'); const prevTop = sc ? sc.scrollTop : 0;
     let v;
     switch (r.name) {
@@ -1935,23 +2097,30 @@
       case 'new': v = ({ material: fMaterial, expense: fExpense, receipt: fReceipt, 'supplier-payment': fSupplierPay, 'worker-payment': fWorkerPay, site: fSite, worker: fWorker, supplier: fSupplier, person: fPerson }[r.parts[1]] || vNotFound)(r.q); break;
       default: v = vNotFound();
     }
+    const over = keepScroll && key === lastRoute ? ['viewer', 'sheet'].map((id) => document.getElementById(id)).filter(Boolean) : [];
     app.innerHTML = `<div class="screen ${r.name}${key !== lastRoute ? ' enter' : ''}">${statusBar()}<div class="scroll">${v.html}</div>${v.nav ? bottomNav(v.nav) : ''}</div>`;
+    over.forEach((x) => app.appendChild(x));
     const sc2 = app.querySelector('.scroll');
     if (keepScroll && key === lastRoute) sc2.scrollTop = prevTop;
-    lastRoute = key;
-    if (r.name === 'new' || r.name === 'edit') { const f = app.querySelector('form[data-form]'); if (f && !restoreDraft(f, key) && FORM_UPDATE[f.dataset.form]) FORM_UPDATE[f.dataset.form](f); }
+    const tabOn = app.querySelector('.tabs .on'); if (tabOn) tabOn.parentElement.scrollLeft = tabOn.offsetLeft - (tabOn.parentElement.clientWidth - tabOn.offsetWidth) / 2; // keep the open tab in view
+    const opened = key !== lastRoute; lastRoute = key; const form = app.querySelector('form[data-form]'); let back = false;
+    if (form && (r.name === 'new' || r.name === 'edit')) { back = restoreDraft(form, key); if (!back && FORM_UPDATE[form.dataset.form]) FORM_UPDATE[form.dataset.form](form); }
     if (r.name === 'attendance' || r.name === 'wages') wagesSummary();
+    if (form && opened && !back) focusFirst(form);
     document.querySelectorAll('.side [data-go]').forEach((a) => a.classList.toggle('on', a.dataset.go === '#/' + r.parts.join('/')));
   }
   window.addEventListener('hashchange', () => {
     if (goingBack) depth = Math.max(0, depth - 1); else if (!replacing) depth++;
     goingBack = false; replacing = false; closeSheet(); closeViewer();
-    if (!/^#\/site\/[^/]+\/labour/.test(location.hash)) ui.memDate = null; // the Members tab opens on today
+    if (!/^#\/(wages|new\/worker)/.test(location.hash)) ui.wgKeep = null;
     if (!/^#\/site\/[^/]+\/funds/.test(location.hash)) ui.fundsTab = null; // Funds opens on Client Income; loans show only when tapped
+    if (!/materials|^#\/new\/(material|supplier)/.test(location.hash)) Object.assign(ui, { matGroup: 'All', matPick: '', matQuery: '', matSearch: false, matLimit: 30 });
     render();
   });
 
   // ================= boot =================
+  // iPhones zoom the page when a field with small text is tapped; this stops that (pinch zoom still works on iOS)
+  if (/iP(hone|ad|od)/.test(navigator.userAgent)) document.querySelector('meta[name="viewport"]').content += ', maximum-scale=1';
   overlay = loadOverlay();
   window.I18N.setLang(overlay.prefs.lang || 'en');
   buildDb();
@@ -2001,7 +2170,7 @@
     const wrap = document.createElement('div'); wrap.className = 'picker'; wrap._select = s;
     wrap.innerHTML = `<div class="pk-bd" data-pk="close"></div><div class="pk-panel" role="dialog" aria-modal="true" aria-label="${esc(title || 'Choose')}">
       <div class="pk-head"><b>${esc(title || 'Choose')}</b><button type="button" class="pk-x" data-pk="close" aria-label="Close">${icon('x', 18)}</button></div>
-      ${opts.length > 8 ? `<div class="pk-search">${icon('search', 16)}<input type="search" placeholder="Search" aria-label="Search the list"></div>` : ''}
+      ${opts.length > 8 ? `<div class="pk-search">${icon('search', 16)}<input type="search" aria-label="Search the list"></div>` : ''}
       <div class="pk-list" role="listbox">${opts.map((o, i) => `<button type="button" role="option" class="pk-opt${o.selected ? ' on' : ''}" data-i="${i}" aria-selected="${o.selected}" ${o.disabled ? 'disabled' : ''}><span>${esc(o.text)}</span>${o.selected ? icon('check', 16) : ''}</button>`).join('')}</div></div>`;
     (document.querySelector('.phone') || document.body).appendChild(wrap); picker = wrap;
     requestAnimationFrame(() => wrap.classList.add('open'));

@@ -45,6 +45,9 @@
     trash: 'M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15M10 11v6M14 11v6',
     down: 'M12 5v14M19 12l-7 7-7-7',
     alert: 'M12 3 2 20h20zM12 10v4M12 17h.01',
+    crane: 'M6 21V3M3 21h6M3 7h18M6 3l12 4M17 7v5M15 12h4v4h-4z',
+    pause: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M10 9v6M14 9v6',
+    houseCheck: 'M3 11l9-7 9 7M5 9.500V20h14V9.500M9 14l2 2 4-4',
     hardhat: 'M2 18h20M4 18v-3a8 8 0 0 1 16 0v3M10 7V5h4v2M10 7v5M14 7v5',
     layers: 'M12 2 2 7l10 5 10-5zM2 17l10 5 10-5M2 12l10 5 10-5',
     lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',
@@ -139,13 +142,11 @@
     }
   }
 
+  // the logo tile; each copy gets its own gradient ids, so a hidden copy cannot blank the others
+  let logoN = 0;
   function logo(size = 96) {
-    return `<svg viewBox="0 0 120 90" width="${size}" height="${size * 0.75}" aria-hidden="true" fill="none" stroke-linejoin="round">
-      <path d="M10 62 L42 36 L74 62" stroke="#6CCB2E" stroke-width="7" stroke-linecap="round"/>
-      <rect x="54" y="10" width="22" height="54" fill="#6CCB2E"/><rect x="80" y="24" width="18" height="40" fill="#4FB21C"/>
-      <g fill="#0B1F4D"><rect x="59" y="16" width="5" height="6"/><rect x="67" y="16" width="5" height="6"/><rect x="59" y="27" width="5" height="6"/><rect x="67" y="27" width="5" height="6"/><rect x="59" y="38" width="5" height="6"/><rect x="67" y="38" width="5" height="6"/><rect x="84" y="30" width="4" height="5"/><rect x="91" y="30" width="4" height="5"/><rect x="84" y="40" width="4" height="5"/><rect x="91" y="40" width="4" height="5"/></g>
-      <path d="M6 72 Q 60 58 114 72" stroke="#6CCB2E" stroke-width="5" stroke-linecap="round"/>
-    </svg>`;
+    const i = `lg${++logoN}`;
+    return `<svg class="logo" viewBox="0 0 512 512" width="${size}" height="${size}" aria-hidden="true"><defs><linearGradient id="${i}bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2BC471"/><stop offset=".55" stop-color="#0F8F4F"/><stop offset="1" stop-color="#06512F"/></linearGradient><linearGradient id="${i}wh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#CFF7DE"/></linearGradient><linearGradient id="${i}am" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#FFAE1A"/><stop offset="1" stop-color="#FFE25E"/></linearGradient></defs><rect width="512" height="512" rx="118" fill="url(#${i}bg)"/><path d="M414 238 L278 116 Q256 97 234 116 L118 220 Q102 235 102 256 V330 C102 398 164 414 220 386 C288 350 334 320 414 344" fill="none" stroke="url(#${i}wh)" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/><g fill="url(#${i}am)"><rect x="203" y="208" width="49" height="49" rx="11"/><rect x="262" y="208" width="49" height="49" rx="11"/><rect x="203" y="267" width="49" height="49" rx="11"/></g><rect x="262" y="267" width="49" height="49" rx="11" fill="#A6EE4E"/></svg>`;
   }
 
   const AV_COLORS = ['#2F6BFF', '#0E9F6E', '#D97706', '#7C3AED', '#DB2777', '#0891B2', '#B45309', '#4F46E5'];
@@ -202,11 +203,11 @@
   // city skyline silhouette for the splash screen
   function skyline() {
     return `<svg class="skyline" viewBox="0 0 400 150" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-      <defs><linearGradient id="sk1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1B3E8C"/><stop offset="1" stop-color="#0A1A44"/></linearGradient>
+      <defs><linearGradient id="sk1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1F7A45"/><stop offset="1" stop-color="#0B3B20"/></linearGradient>
       <linearGradient id="sw1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8BE33B"/><stop offset="1" stop-color="#3FAE1A"/></linearGradient></defs>
       <path fill="url(#sk1)" opacity=".9" d="M0 150V96h18V78h14v18h10V60h22v36h8V84h16V48l12-10 12 10v48h10V70h18v26h6V56h26v40h10V30h8V18h6v12h8v66h12V74h20v22h8V62l14-8 14 8v34h10V80h16v16h8V52h24v44h12V86h14v64Z"/>
       <g fill="#F6C45A" opacity=".75">${[[52, 70], [56, 82], [104, 56], [110, 68], [104, 80], [192, 40], [196, 54], [200, 70], [192, 84], [262, 70], [268, 82], [314, 62], [320, 76], [360, 62], [366, 76]].map(([x, y]) => `<rect x="${x}" y="${y}" width="3" height="4"/>`).join('')}</g>
-      <path d="M-10 150C80 112 230 96 410 122V150Z" fill="#0A1A44"/>
+      <path d="M-10 150C80 112 230 96 410 122V150Z" fill="#0B3B20"/>
       <path d="M-10 150C70 104 220 86 410 112" fill="none" stroke="url(#sw1)" stroke-width="9" stroke-linecap="round"/>
     </svg>`;
   }

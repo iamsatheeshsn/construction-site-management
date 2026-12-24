@@ -39,7 +39,8 @@
     x.drawImage(src, 0, 0, w, h);
     return c;
   }
-  async function compress(file) {
+  // documents use the defaults above; site photos pass a smaller size
+  async function compress(file, { edge: maxEdge = LONG_EDGE, min = MIN_EDGE, target = TARGET } = {}) {
     const origSize = file.size;
     if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
       if (file.size > MAX_PDF) throw new Error('PDF is larger than 15 MB');
@@ -48,7 +49,7 @@
     const { img, url } = await loadImage(file);
     try {
       const W = img.naturalWidth; const H = img.naturalHeight;
-      let edge = Math.min(LONG_EDGE, Math.max(W, H));
+      let edge = Math.min(maxEdge, Math.max(W, H));
       let best = null;
       for (let pass = 0; pass < 2 && !best; pass++) {
         const s = edge / Math.max(W, H); const w = Math.round(W * s); const h = Math.round(H * s);
@@ -56,12 +57,12 @@
         for (const q of QUALITIES) {
           const b = await toBlob(c, q);
           best = { blob: b, w, h, q };
-          if (b.size <= TARGET) break;
+          if (b.size <= target) break;
         }
-        if (best.blob.size > TARGET * 2 && edge > MIN_EDGE) { best = null; edge = MIN_EDGE; } // very busy photo: one step smaller
+        if (!pass && best.blob.size > target * 2 && edge > min) { best = null; edge = min; } // very busy photo: one step smaller
       }
       // an already-small JPEG is kept as it is
-      if (file.type === 'image/jpeg' && file.size <= best.blob.size && Math.max(W, H) <= LONG_EDGE) best = { blob: file, w: W, h: H, q: 1 };
+      if (file.type === 'image/jpeg' && file.size <= best.blob.size && Math.max(W, H) <= maxEdge) best = { blob: file, w: W, h: H, q: 1 };
       const ts = THUMB / Math.max(best.w, best.h); const tc = draw(img, Math.round(best.w * ts), Math.round(best.h * ts));
       return { blob: best.blob, mime: 'image/jpeg', size: best.blob.size, origSize, w: best.w, h: best.h, quality: best.q, thumb: tc.toDataURL('image/jpeg', 0.7), pages: 1 };
     } finally { URL.revokeObjectURL(url); }
@@ -88,11 +89,12 @@
     }) : null));
   }
   const byAdded = (a, b) => (a.added < b.added ? -1 : a.added > b.added ? 1 : 0);
-  async function init() { try { cache = ((await run('readonly', (s) => s.getAll())) || []).sort(byAdded); } catch (e) { cache = []; } return cache; }
+  async function init() { try { const saved = (await run('readonly', (s) => s.getAll())) || []; const ids = new Set(saved.map((d) => d.id)); cache = saved.concat(cache.filter((d) => !ids.has(d.id))).sort(byAdded); } catch (e) { /* keep what was added meanwhile */ } return cache; }
   async function put(doc) { cache = cache.filter((d) => d.id !== doc.id).concat(doc).sort(byAdded); try { await run('readwrite', (s) => s.put(doc)); } catch (e) { throw new Error('Phone storage is full'); } return doc; }
   async function remove(id) { cache = cache.filter((d) => d.id !== id); try { await run('readwrite', (s) => s.delete(id)); } catch (e) { /* ignore */ } }
   async function clear() { cache = []; try { await run('readwrite', (s) => s.clear()); } catch (e) { /* ignore */ } }
-  const list = (pid) => cache.filter((d) => d.pid === pid);
+  const list = (pid) => cache.filter((d) => d.pid === pid && d.kind !== 'photo');
+  const photos = (pid) => cache.filter((d) => d.pid === pid && d.kind === 'photo');
   const get = (id) => cache.find((d) => d.id === id);
 
   // ---------- PDF (A4, one image per page, JPEG embedded as-is) ----------
@@ -141,5 +143,5 @@
   }
 
   const kb = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
-  root.DOCS = { compress, init, put, remove, clear, list, get, toPdf, kb, all: () => cache, LONG_EDGE };
+  root.DOCS = { compress, init, put, remove, clear, list, photos, get, toPdf, kb, all: () => cache, LONG_EDGE };
 })(window);

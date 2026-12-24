@@ -1,10 +1,12 @@
 /* ConstructFlow service worker: app shell cached so the app opens with no signal. */
-const VERSION = 'cf-proto-v35';
+const VERSION = 'cf-proto-v49';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/data.js', './js/i18n.js', './js/gfx.js', './js/xlsx.js', './js/docs.js', './js/app.js',
-  './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png',
-  './img/site-p1.jpg', './img/site-p2.jpg', './img/site-p3.jpg', './img/site-p4.jpg', './img/splash.jpg', './img/bg-skyline.svg', './img/mat-cement.jpg', './img/mat-msand.jpg', './img/mat-psand.jpg', './img/mat-m20.jpg', './img/mat-m40.jpg', './img/mat-steel.jpg', './img/mat-bricks.jpg', './img/mat-blocks.jpg', './img/mat-tiles.jpg', './img/mat-wood.jpg',
+  './icons/icon.svg', './icons/favicon.svg', './icons/favicon.ico', './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png',
+  './img/site-p1.jpg', './img/site-p2.jpg', './img/site-p3.jpg', './img/site-p4.jpg', './img/splash.jpg',
+  './img/g-plaster2.jpg', './img/g-mixing.jpg', './img/g-walls.jpg', './img/g-mixer.jpg', './img/g-rebar.jpg', './img/g-beams.jpg', './img/g-basement.jpg', './img/g-trenches.jpg', './img/g-excavation.jpg', './img/g-finished.jpg', './img/g-entrance.jpg', './img/g-nearly.jpg',
+  './img/mat-wood.jpg', './img/mat-bricks.jpg', './img/mat-cement.jpg', './img/mat-steel.jpg', './img/mat-m40.jpg', './img/mat-m20.jpg', './img/mat-blocks.jpg', './img/mat-tiles.jpg',
 ];
 
 self.addEventListener('install', (e) => {

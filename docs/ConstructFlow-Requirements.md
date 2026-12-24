@@ -6,8 +6,8 @@ Construction Site Management and Financial Tracking (Progressive Web App)
 |---|---|
 | Product | ConstructFlow – construction site management and financial tracking |
 | Document | Software requirements and functional specification |
-| Version | 2.5 – covers the working prototype including Changes 1–30 |
-| Date | 11 December 2026 |
+| Version | 2.15 – covers the working prototype including Changes 1–61 |
+| Date | 24 December 2026 |
 | Live prototype | https://construction-site-management-two.vercel.app |
 | Source code | https://github.com/iamsatheeshsn/construction-site-management |
 | Status | Prototype approved for review. Full development to follow. |
@@ -82,42 +82,48 @@ Requirement IDs are used for tracking during development and testing.
 
 - **FR-1.1** The app opens with a splash screen, then a 4-digit PIN lock screen. A fingerprint/face button is shown for devices that support it.
 - **FR-1.2** Bottom navigation with Home, Sites, + (quick add), Reports and **Wages**. Wages asks which site (as in FR-2.2) and opens its Daily Wages screen. The **More** tab and the **menu (☰) button** on Home are hidden for now (kept in the app, not shown), so the More screen with Materials, Workers, Suppliers, Contributors, Fund utilization, Financial overview, Activity and Settings is not reachable from the menus.
-- **FR-1.3** The + button (and Quick Actions → View All on Home) opens a quick-add menu in this order: Add Site, Receive Funds, Add Expense, Add Material, Pay Supplier, **Add Workers**, Wages. Add Workers replaces Pay Worker here: it first asks which active site (each listed with its number of workers and location; skipped when there is only one active site), then opens the same Add Workers pop-up as the site page (FR-10.2a). Pay Worker is still available from a site's Members tab and a worker's page. Reports are opened from the Reports tab in the bottom bar. There is no separate Mark Attendance menu: daily wages are entered from each site's **Wages** screen (FR-10.9).
+- **FR-1.3** The + button opens a compact quick-add menu just above the bottom bar, with small icons and short labels in two columns, in this order: Add Site, Receive Funds, Add Expense, Add Material, **Add Workers**, Wages, Pay Supplier. Add Workers replaces Pay Worker here: it first asks which active site (each listed with its number of workers and location; skipped when there is only one active site), then opens the same Add Workers pop-up as the site page (FR-10.2a). Pay Worker is still available from a worker's page while older wages are due. Reports are opened from the Reports tab in the bottom bar. There is no separate Mark Attendance menu: daily wages are entered from each site's **Wages** screen (FR-10.9).
 - **FR-1.4** A notification bell shows alerts (see 3.16), with a count of unread alerts.
 - **FR-1.5** The More menu lists Materials, Financial overview, Fund utilization, Workers, Suppliers, People (contributors), Activity log, Notifications and Settings.
 - **FR-1.6** Every saved entry shows a "Waiting to upload" tag until it is synced, then "Uploaded".
-- **FR-1.7 Dropdowns** use 14 px text. Tapping one opens the app's own list from the bottom of the screen (the current choice ticked, a search box for lists longer than eight items) instead of the phone's large built-in list. Keyboard users keep the normal dropdown.
+- **FR-1.7 Dropdowns** use 13 px text. Tapping one opens the app's own list from the bottom of the screen (the current choice ticked, a search box for lists longer than eight items) instead of the phone's large built-in list. Keyboard users keep the normal dropdown.
 - **FR-1.8 Updates:** when a new version is published, an open app updates itself the next time it is opened or brought back to the screen. If the user is in the middle of a form, a "Tap to update" bar is shown instead, so nothing typed is lost.
-- **FR-1.7** The Activity log lists every change made in the app, newest first, with a "show more" button.
+- **FR-1.9 Look:** green as the main colour with bright, colour-coded icons and soft coloured panels (the same colour means the same kind of entry everywhere), in a compact layout matched to the Club application: text of about 11 to 14 px, fields and buttons about 36 px high, small icons, and the full width of the phone screen. Every form uses the same sizes. The typeface is Plus Jakarta Sans, with Anek Malayalam for Malayalam text.
+- **FR-1.10 Forms:** form fields have no placeholder (example) text; labels and short hints say what to enter. Every add or edit form and pop-up opens with its first field to fill in already highlighted and selected. Dates and dropdowns that already have a value, such as the site, are passed over.
+- **FR-1.11 Logo:** a green rounded tile with one white line that draws a roof and wall, curls into a C and flows out as a wave, around a lit window. The same logo is used on the opening screen, PIN screen, Home title bar, printed reports and the installed app icon. The browser tab icon is a simplified version that stays clear at small sizes.
+- **FR-1.7** The Activity log lists entries newest first in the same style as Home (FR-2.6), one card per day with the day's total money in and money out (material purchases are not counted), and a "show more" button.
 
 ### 3.2 Home dashboard
 
-- **FR-2.1** Projects are shown at the top in a three-column grid of compact cards. Each card has a real photo of the site, the site name, location and status (Active or Completed). Active sites come first.
-- **FR-2.5** Up to nine projects are shown. With more than nine, the ninth card becomes "+N more projects", which opens the Sites list.
-- **FR-2.2** A single row of six small Quick Actions sits below the projects: Add Site, Receive Funds, Add Expense, Add Material, **Add Workers**, **Wages**. Add Workers asks which site, then opens the Add Workers pop-up (as in FR-1.3). Wages (here and in the + menu) first asks which site, listing each active site with its number of workers and whether today's wages are entered, then opens that site's Wages screen. With only one active site it opens that site directly.
-- **FR-2.3** Tapping a project card opens that site.
+- **FR-2.1** Sites are shown at the top as compact cards, two per row, with no photo. Each card shows a small icon that shows its status (**crane** on yellow for On Going, **pause** on red for Stopped, **house with a tick** on green for Completed), the site name, location and **status**. Completion is not shown here; it is on the Sites list and the site page. Status colours: **On Going yellow, Stopped red, Completed green**. On Going sites come first, then Stopped, then Completed.
+- **FR-2.5** Up to ten sites are shown. With more than ten, the last entry becomes "+N more", which opens the Sites list.
+- **FR-2.2** Six small Quick Actions sit below the sites, three per row, each a small icon in its own colour with a short label: Add Site, Receive Funds, Add Expense, Add Material, **Add Workers**, **Wages**. Add Workers asks which site, then opens the Add Workers pop-up (as in FR-1.3). Wages (here and in the + menu) first asks which site, listing each active site with its number of workers and whether today's wages are entered, then opens that site's Wages screen. With only one active site it opens that site directly.
+- **FR-2.3** Tapping a site opens it.
 - **FR-2.4** No summary boxes for total budget or total spend on the Home screen (removed in Change 1).
+- **FR-2.6** Recent Activity shows the latest eight entries, grouped by day (Today, Yesterday or the weekday, with the date). Each row has a round coloured icon, what it was and who or what it was for on the left, and the amount with the site name on the right. Money in is green with a plus sign; money out has a minus sign. A material purchase has no sign, because the money goes out with the supplier payment.
 
 ### 3.3 Sites (projects)
 
-- **FR-3.1** The Sites screen lists sites under Active, Completed and All tabs, each with photo, location, budget used (%), budget, amount spent, and funds available (profit for completed sites).
-- **FR-3.2 Add Site form – project details:** site / project name, site location, **area (sq ft, required, above 0)** right after the location, project description / other details, start date, expected end date, total project budget.
+- **FR-3.1** The Sites screen lists sites under On Going, Stopped, Completed and All tabs, each with the same status icon as Home (FR-2.1), location, status, completion (%), budget used (%), budget, amount spent, and funds available (profit for completed sites).
+- **FR-3.2 Add Site form – project details:** site / project name, site location, **area (sq ft, required, above 0)**, project description / other details, start date, total project budget. The expected end date, with the work completed (%) beside it, and the budget by category are the last two sections of the form, after the client and the documents.
 - **FR-3.3 Client details:** a Client dropdown listing existing clients. A + button next to it opens a popup to add a new client (name, phone, address, notes). The new client is selected immediately and their phone and address are filled in. A person already recorded as a partner can also be chosen as a client.
 - **FR-3.4** Client phone number, client address and additional client details are shown and editable on the form.
-- **FR-3.5 Budget by category (optional, collapsed under the budget; open when editing):** the total budget is split into Materials, Labour, Equipment & Transportation and Miscellaneous. A + button adds a custom category (for example "Interior"). Duplicate category names are refused.
+- **FR-3.5 Budget by category (optional, collapsed at the end of the form; open when editing):** the total budget is split into Materials, Labour, Equipment & Transportation and Miscellaneous. A + button adds a custom category (for example "Interior"). Duplicate category names are refused.
 - **FR-3.6** If some category amounts are left blank, the remaining budget is shared between them in proportion to their standard shares.
 - **FR-3.7** There is no "More details" section. Building type and contract value are not captured, and contract value and "still receivable from client" are not shown on the Overview, P&L or reports. The site's area is shown next to its location (for example "Kottiyam, Kollam · 1,650 sq ft") and on the Overview.
-- **FR-3.8 Edit Site** additionally shows the status: Active or Completed. Marking a site Completed records the completion date and makes its final profit and loss available.
+- **FR-3.8 Edit Site** additionally shows the status: On Going, Stopped or Completed. New sites start as On Going (called "active" elsewhere in this document). A Stopped site is left out of the daily wages and Add Workers lists, but its dues are still counted. Marking a site Completed records the completion date, sets completion to 100% and makes its final profit and loss available.
 - **FR-3.9 Validation:** name, location, start date and budget are required; site names must be unique; phone numbers must be valid 10-digit Indian mobile numbers.
 - **FR-3.10** A site menu offers Edit site, Export site report and Export P&L.
-- **FR-3.11** Project progress (percentage complete or stage of work) is **not captured** and is not shown anywhere in the application.
+- **FR-3.11** Completion is a percentage from 0 to 100 typed by the user in Add Site or Edit Site. It is not calculated from spending. It is shown on the Sites list and the site page.
 
 ### 3.4 Site screen
 
-- **FR-4.1** Each site has a header photo, name, location and area (sq ft), start date, expected (or actual) end date, budget and amount spent, followed by the site's own Quick Actions, five small buttons in one row: **Add Expense, Add Income, Add Material, Add Workers and Wages**. Each opens with that site already chosen.
-- **FR-4.2** Tabs: Overview, Documents, Materials, Expenses, Funds, Members, Budget, P&L.
-- **FR-4.3 Overview:** budget used, cost to date, funds available, amounts due to suppliers and workers, project description and client contact details.
+- **FR-4.1** The title bar shows the site name, location and area (sq ft). The site's own Quick Actions come first, five small green buttons in one row: **Add Expense, Add Income, Add Material, Wages and Equipment**. Each opens with that site already chosen. Equipment opens the expense form with Equipment & Transportation selected. Add Workers for a site is on its Workers tab.
+- **FR-4.2** Tabs, directly below the Quick Actions: Overview, **Gallery**, Documents, Expenses, Materials, Funds, Workers, Budget, P&L. Gallery is second, so it is visible on a phone without scrolling the tabs.
+- **FR-4.3 Overview:** one compact card with status, completion bar, and two rows of two values: Start Date and Expected Completion; Budget and Amount Spent. Below it: the five latest expenses with Add Expense and a link to the full history, funds and dues, client contact details and the project description. There is no header photo and no chart.
 - **FR-4.4** The Documents tab shows the number of documents as a badge.
+- **FR-4.5 Photo Gallery:** each site has a separate Gallery tab for its construction photos. Photos can be taken with the camera or uploaded, several at once. They are compressed on the phone (longest side 1600 pixels, about 300 KB or less) and keep their original proportions. The gallery shows them newest first in a compact layout. In the prototype, the four sample sites come with eight or nine captioned, dated sample photos each, showing the stages of the work, which cannot be deleted. A small link below them opens the photo credits.
+- **FR-4.6** Tapping a photo opens it full screen, with zoom (pinch, double tap or buttons), swipe or arrows to move between photos, download, share and delete (with confirmation). The phone's Back button closes the photo.
 
 ### 3.5 Documents
 
@@ -129,29 +135,29 @@ Requirement IDs are used for tracking during development and testing.
   - JPEG quality steps down from 82% until the file is about 450 KB;
   - a white background is applied and a small thumbnail is made for the list.
   - Example from testing: a 12-megapixel contract photo went from 2.1 MB to 416 KB (81% smaller) in under one second, with fine print still readable.
-- **FR-5.5** Each document can be viewed full screen (with zoom), downloaded as JPG, downloaded as PDF, shared, printed and deleted (with confirmation).
+- **FR-5.5** Documents are listed as compact rows (small icon, name, type, size, date and upload status) with no large previews. Each document can be viewed full screen (with zoom), downloaded as JPG, downloaded as PDF, shared, printed and deleted (with confirmation).
 - **FR-5.6** All documents of a site can be combined into one PDF (A4, portrait or landscape per page) or printed together.
 
 ### 3.6 Materials and suppliers
 
-- **FR-6.1 Add Material form:** site, material, date, quantity, rate, amount, supplier, invoice number, vehicle number, payment mode, and a "Paid now" switch that records the supplier payment at the same time (with Whose Fund).
+- **FR-6.1 Add Material form:** site, category, material, quantity, rate, total amount, date, supplier, invoice number, vehicle number, invoice / bill photo (camera or upload) and **payment status: Unpaid or Paid**. Only the material and an amount are required; the amount can be typed or come from quantity × rate. Supplier can be left as Not specified. Choosing Paid asks for the payment mode and Whose Fund, and records the supplier payment at the same time. Choosing a category shortens the material list.
 - **FR-6.2** Amount is calculated automatically as quantity × rate. The user can overwrite it; a "Use calculated amount" link restores the calculation.
 - **FR-6.3** The supplier dropdown has a + button. It opens Add Supplier; after saving, the app returns to the original form with all entered values kept and the new supplier selected. This works on Add Material and Pay Supplier.
 - **FR-6.4 Add Supplier:** business name, contact person, phone, address (name, phone and address required), GSTIN, and items supplied. Duplicate names are refused.
-- **FR-6.5** The Materials screen lists all receipts by site and material group, with search and "show more".
+- **FR-6.5** The Materials screen, and the Materials tab of each site, show on one page: total purchases, paid and unpaid; **Top Materials** (the five highest by amount); and all receipts with quantity, date, supplier, amount and status (Paid, Part paid or Unpaid), with category filter, search and "show more". There are no charts or material images. Tapping a top material opens its average rate, number of purchases, last purchase, unpaid amount and suppliers in place, and filters the receipts below. A payment made with the entry settles that receipt; other supplier payments settle the oldest receipts first. Save, Cancel and Back from Add Material return to this list, with the site kept.
 - **FR-6.6** Each supplier has a ledger: purchases, payments and outstanding amount, by site.
 - **FR-6.7 Pay Supplier form:** supplier, site, date, amount, payment mode, reference / cheque number, and Whose Fund (see 3.9).
 - **FR-6.8** The material list (cement, M-sand, P-sand, metal 20 mm and 40 mm, TMT steel, bricks, solid blocks, tiles, wood) carries units and a Malayalam name.
-- **FR-6.9** The Material dropdown has a + button that adds a new material: name, unit, rate per unit (all required), type (Cement, Sand, Metal, Steel, Bricks, Tiles, Wood or Other) and usual supplier. The new material is selected straight away with its unit, rate and supplier filled in. Duplicate names are refused. New materials use the rate entered; built-in materials follow their market rate history. An "Other" filter appears on the Materials screen once a material of that type exists.
+- **FR-6.9** The Material dropdown has a + button that adds a new material: name and unit (required), rate per unit, category (Cement, Sand, Metal, Steel, Bricks, Tiles, Wood or Other) and usual supplier. The new material is selected straight away with its unit, rate and supplier filled in. Duplicate names are refused. New materials use the rate entered; built-in materials follow their market rate history. An "Other" filter appears on the Materials screen once a material of that type exists.
 
 ### 3.7 Expenses
 
-- **FR-7.1 Add Expense form:** site, expense category, description, date, amount, payment mode, and an optional bill photo.
+- **FR-7.1 Add Expense form:** site, expense category, description, date, amount, payment mode, and an optional bill photo (camera or upload).
 - **FR-7.2** Categories: Materials, Labour, Equipment & Transportation, Miscellaneous, plus any custom categories. A + button beside the category opens "Add new category"; the new category is selected straight away and is also added to every site's budget categories. Duplicate names are refused.
 - **FR-7.3 Equipment & Transportation** shows extra fields in this order: equipment / vehicle (required; for example Tipper lorry, JCB backhoe loader, Concrete mixer & vibrator, Scaffolding), date, amount, **Paid To / Person Name** (required), driver / provider details (vehicle number, phone), and additional details.
 - **FR-7.4** Equipment / vehicle and Paid To / Person Name are plain text boxes with no suggestion dropdown. If the equipment typed matches an earlier hire, the last driver or provider used for it is filled in (and can be changed).
 - **FR-7.5** Expenses do **not** ask whose fund was used. Every expense is paid from the common project fund. The form shows the funds available and the balance after the expense, and warns when the expense is more than what is available.
-- **FR-7.6** The expense list can be filtered by category and period, and shows "Project fund" as the source of each expense.
+- **FR-7.6** Each site's Expenses tab shows the total paid out and an Add Expense button at the top, then the complete history, newest first, with category, date, Paid To and amount. It can be filtered by category and has no charts.
 
 ### 3.8 Receive Funds (income and loans)
 
@@ -178,15 +184,11 @@ Requirement IDs are used for tracking during development and testing.
 ### 3.10 Workers, members and attendance
 
 - **FR-10.1 Add Worker:** name, trade, daily wage, phone, home town, the site they are assigned to, and an optional photo (camera or gallery, cropped square and compressed to about 10 KB). A photo can also be added or changed from the worker's page. Workers without a photo show a drawn avatar. Opened from a site's Add Workers screen (New worker), the form shows that site as fixed (no site dropdown), and the new worker is added to that site and appears on its Wages screen.
-- **FR-10.2** The Workers screen lists workers by site with days worked, wages earned and dues. Each worker has a ledger: days, earned, salary paid, advances, recovered, advance balance and due.
-- **FR-10.3 Members tab inside each site** lists the workers assigned to that site on the chosen day, in a simple list. Each row has:
-  - **left:** profile photo and name (with trade);
-  - **middle:** Present / Absent buttons;
-  - **right:** payment amount for the day (wage when present, ₹0 when absent, daily rate when not marked) and any wages due.
-- **FR-10.4** One tap marks a worker present or absent and saves immediately.
-- **FR-10.5** The Members tab opens on today. The date can be changed with previous/next arrows or a calendar.
-- **FR-10.6** A summary shows the number present, absent and not marked, and the day's total wages. A "Mark all present" button marks everyone not yet marked.
-- **FR-10.7** Completed sites show attendance read-only.
+- **FR-10.2** The Workers screen lists workers by site. Each worker has a ledger: days, earned, paid, advances, recovered, advance balance and due. Days paid as one total for a group count as days worked; an amount appears on the worker's page only if one was entered for that worker.
+- **FR-10.3 Workers tab inside each site** has two separate parts:
+  - **Workers on this site:** every worker now assigned to the site, with photo, name, trade, phone and days worked there, and an **Add Workers** button (FR-10.2a). Tapping a worker opens their page;
+  - **Daily Wages:** the wage entries of the site, newest first, with working date, number of workers and total, and an **Enter Wages** button (FR-10.9). Tapping an entry opens it for that date.
+- **FR-10.7** Workers cannot be added to a completed or stopped site.
 - **FR-10.2a Site → Add Workers (from the pool).** A site's **Add Workers** quick action opens a **pop-up** over the site page (no new screen) listing every worker who is not on that site today, so existing workers can be added without retyping them:
   - the heading "Add Workers – <site name>", how many workers are already on the site, and a close (×) button;
   - a **New worker** button at the top for someone not in the list (opens Add Worker with the site fixed);
@@ -194,20 +196,22 @@ Requirement IDs are used for tracking during development and testing.
   - one row per worker with photo, name, trade, daily wage and where they are now: **Free** (green) or **Now at <site>** (orange). Free workers are listed first. Tapping a row ticks it;
   - at the bottom of the pop-up (always visible while the list scrolls): how many are selected, how many will move from another site, and **Cancel** / **Add to site** buttons.
   - Saving closes the pop-up, shows "N workers added to <site>" and adds the ticked workers to the site from today, so they appear on its Wages screen. A worker who was on another site moves: that site's assignment ends yesterday, and their earlier days and wages there are kept. Saving with nobody ticked shows "Select at least one worker to add to this site." Completed sites cannot take new workers (the pop-up says so).
-- **FR-10.8** There is no separate Mark Attendance form or menu. All attendance and daily wage entry is done on the site's Wages screen. On the Workers screen, choosing a site shows a "Wages – <site>" button that opens it, and old attendance links open it too.
-- **FR-10.9 Site Wages (daily wages).** Open a site → **Wages**. There is no attendance marking on this screen. It shows:
-  - the heading "Daily Wages – Site: <site name>", the date (today by default; any day from the site's start to today, or to its completion date) and the number of workers;
-  - one row per worker assigned to that site on that date (and only those), with the worker's photo, name, trade and daily wage;
-  - a **wage box (₹)** on the right of each row where the amount paid for that day is typed. The box shows the daily wage as a hint and the amount already saved for that day, if any. No worker profile needs to be opened;
-  - a total bar that stays above the Save button, showing how many workers have an amount entered and the **total wages for the day**, updated as amounts are typed;
-  - **Save Wages**. There is no "Mark all present" button.
-- **FR-10.10** Wages are saved by site and date, one entry per worker. Opening the same site and date again shows what was saved, and changes overwrite it. Workers left blank are not saved (clearing an amount that was saved before records ₹0). For days-worked counts, an amount equal to or above the daily wage counts as a full day, a smaller amount as a half day and ₹0 as no day. Saved wages feed the Members tab, worker ledgers, wages due and reports.
+- **FR-10.8** There is no separate attendance form and no Present / Absent buttons. Ticking a worker in a day's wages records that they worked that day.
+- **FR-10.9 Daily Wages** is a separate entry, opened from Home, the bottom bar, the + menu or a site. It has:
+  - the **site** (already chosen when opened from a site);
+  - the **working date**: Today, Yesterday or any earlier date from the calendar, back to the start of the site;
+  - **Who worked on this day?** – the workers assigned to the site on that date or now, each with a tick box, plus Select all and Add Workers. A worker already recorded at another site that day is marked;
+  - **Total wages paid (₹)** – one amount for all the ticked workers together, and the payment mode;
+  - optionally, a **GPay screenshot** for reference, chosen from the phone and compressed. It can be viewed full screen or removed, both here and when the entry is opened again. The payment page shows it, and the site's wages list marks entries that have one;
+  - optionally, an amount for each worker. These are not required. If entered, they fill in the total, and they cannot add up to more than it;
+  - **Save Wages**. At least one worker and the total are required.
+- **FR-10.10** There is one entry per site and working date. It is saved as money paid from the common project fund on that date, so it adds to the site's labour cost and expenses and leaves no wages due. Opening the same site and date again shows the saved entry, which can be changed or deleted (with confirmation). Older wages recorded worker by worker are shown as already recorded and are not changed.
 
 ### 3.11 Worker payments
 
 - **FR-11.1 Pay Worker form:** worker, site, type (Wages or Advance), date, amount, amount to recover from the advance, payment mode, description, and Whose Fund.
 - **FR-11.2** The form shows the worker's earned, paid, advance balance and wages due, and suggests the amount due.
-- **FR-11.3** Weekly wages are settled on Saturday; a reminder is shown when wages are due.
+- **FR-11.3** Pay Worker for wages is offered only while a worker has wages due from older entries. Advances can be given at any time from the worker's page.
 
 ### 3.12 Budget monitoring
 
@@ -281,7 +285,7 @@ Tapping an alert opens the related screen.
 | Person's balance on a site | Money received from the person − their money used in Whose Fund payments |
 | Whose Fund shortfall | Payment − person's available balance; recorded as Loan / own money from that person |
 | Supplier outstanding | Material received from the supplier − payments to the supplier |
-| Worker wages due | Wages earned − wages paid − advance recovered |
+| Worker wages due | Wages earned − wages paid (older worker-by-worker entries only) − advance recovered |
 | Worker advance balance | Advances given − advance recovered |
 | Accrued cost | Material received + wages earned + expenses |
 | Final project cost | Cash paid out + outstanding supplier and worker dues |
@@ -293,18 +297,18 @@ Tapping an alert opens the related screen.
 
 | Entity | Main fields |
 |---|---|
-| Site / project | Name, location, area (sq ft), description, start, expected end, actual end, status (active or completed), budget, category budgets, client, photo |
+| Site / project | Name, location, area (sq ft), description, start, expected end, actual end, status (on going, stopped or completed), completion (%), budget, category budgets, client, photo |
 | Person | Name, role (Owner, Partner, Client, Other), phone, place, address, notes |
 | Document | Site, type, name, file (JPEG or PDF), size, thumbnail, pages, date added |
 | Budget category | Name (English and Malayalam), colour, standard share; custom categories allowed |
 | Material | Name, short name, Malayalam name, group, unit, usual supplier; rate for materials added in the app |
 | Supplier | Business name, contact person, phone, address, GSTIN, items supplied |
-| Material receipt | Site, supplier, material, date, quantity, rate, amount, invoice no., vehicle no. |
+| Material receipt | Site, supplier (optional), material, date, quantity, rate, amount, invoice no., vehicle no., bill photo; paid status is worked out from payments |
 | Worker | Name, trade, daily wage, phone, home town, date joined, photo (optional) |
 | Site assignment | Worker, site, from date, to date |
-| Attendance | Worker, site, date, status (present, half, absent), wage for the day |
+| Attendance | Worker, site, working date, daily wages entry it belongs to, amount for the worker (optional) |
 | Receipt (money in) | Site, person, date, amount, type (income or loan / own money), payment mode, reference, note |
-| Payment (money out) | Site, kind (expense, supplier, wages, advance), category, date, amount, payment mode, reference, description, supplier or worker, vehicle, paid to, driver details, whose fund, paid by, advance recovered, bill photo |
+| Payment (money out) | Site, kind (expense, supplier, wages, daily wages total, advance), category, date, amount, payment mode, reference, description, supplier or worker, vehicle, paid to, driver details, whose fund, paid by, advance recovered, bill photo or GPay screenshot |
 | Activity entry | Date and time, description of the change, sync status |
 
 ## 6. Non-functional requirements
@@ -312,7 +316,7 @@ Tapping an alert opens the related screen.
 - **NFR-1 Offline:** every screen and every entry works without a network. Entries wait in a queue and sync automatically when the network returns.
 - **NFR-2 Installable:** valid web app manifest and service worker, so the app installs on Android and desktop and opens without a browser bar.
 - **NFR-3 Performance:** screens open in under one second on a mid-range phone; document compression takes about one second per photo.
-- **NFR-4 Storage:** documents are compressed on the phone before upload to save mobile data and server space.
+- **NFR-4 Storage:** documents and site photos are compressed on the phone before upload to save mobile data and server space.
 - **NFR-5 Usability:** large touch targets, one-hand use, forms that keep entered data when the user leaves to add a supplier or client, and clear error messages next to each field.
 - **NFR-6 Localisation:** all labels in English and Malayalam; Indian rupee and date formats.
 - **NFR-7 Accuracy:** all money held as whole rupees (or paise) without rounding errors; screens and reports use the same calculations.
@@ -324,14 +328,14 @@ Tapping an alert opens the related screen.
 | Screen | Purpose |
 |---|---|
 | Splash and PIN login | Open and unlock the app |
-| Home | Projects grid and Quick Actions |
-| Sites | All sites, Active and Completed |
-| Site – Overview, Documents, Materials, Expenses, Funds, Members, Budget, P&L | Everything about one site |
+| Home | Sites list, Quick Actions and Recent Activity |
+| Sites | All sites, On Going, Stopped and Completed |
+| Site – Overview, Gallery, Documents, Expenses, Materials, Funds, Workers, Budget, P&L | Everything about one site |
 | Add / Edit Site | Project, client, budget and documents |
 | Add Material, Add Expense, Receive Funds, Pay Supplier, Pay Worker | Quick-entry forms |
-| Daily Wages (from a site) | Wages paid to every worker on the site for one day |
+| Daily Wages (from a site) | Site, working date, who worked, and one total for all of them |
 | Add Supplier, Add Worker, Add Person, Add Client (popup), Add Category (popup) | Master records |
-| Materials | All material receipts |
+| Materials | Purchase totals, Top Materials and all material receipts, for all sites or one site |
 | Financial overview | Income and expenses across all sites by period |
 | Fund utilization | Money received, used and balance by person and site |
 | Workers and worker ledger | Days, wages, advances and dues |
@@ -347,9 +351,9 @@ The prototype is filled with realistic data for four sites in Kollam district, r
 
 | Site | Location | Type | Status |
 |---|---|---|---|
-| Green Valley Homes | Kottiyam, Kollam | G+1 residence | Active |
-| Lakeview Residency | Thevally, Kollam | G+1 residence (4 BHK) | Active |
-| Sree Nilayam Villa | Karunagappally, Kollam | Single-storey villa (3 BHK) | Active |
+| Green Valley Homes | Kottiyam, Kollam | G+1 residence | On Going |
+| Lakeview Residency | Thevally, Kollam | G+1 residence (4 BHK) | On Going |
+| Sree Nilayam Villa | Karunagappally, Kollam | Single-storey villa (3 BHK) | On Going |
 | Hilltop Residence | Kottarakkara, Kollam | G+1 residence | Completed |
 
 It also includes the owner (Shijesh, the signed-in user), three partners, four clients, 18 workers in eight trades, seven local suppliers and ten materials, with matching attendance, material receipts, payments and receipts.
@@ -387,6 +391,37 @@ It also includes the owner (Shijesh, the signed-in user), three partners, four c
 | 28 | Excel download hidden (PDF only); More tab replaced by Wages in the bottom bar; Home menu (☰) button hidden |
 | 29 | Quick Actions (View All / + menu): Pay Worker renamed Add Workers; choose a site first, then the Add Workers pop-up |
 | 30 | Home Quick Actions row: Add Workers added just before Wages; six smaller buttons |
+| 31 | Whole app: compact green-and-white design matched to the Club application (smaller text, icons, cards and spacing) |
+| 32 | Home: photo grid replaced by a compact list of sites with a small green icon and the name |
+| 33 | Quick Actions: small icons with short labels, three per row |
+| 34 | Recent Activity: shorter rows; eight entries on Home |
+| 35 | + button opens a compact menu above the bottom bar |
+| 36 | Add Site: expected end date and budget by category moved to the end of the form; smaller fields in all forms |
+| 37 | More colour: gradient headers and buttons, a colour for each type of action and entry, tinted cards and panels |
+| 38 | New typeface: Plus Jakarta Sans, with Anek Malayalam for Malayalam |
+| 39 | Home site cards show status, completion percentage and location; colours: On Going yellow, Stopped red, Completed green |
+| 40 | New site status Stopped, and completion percentage captured in Add / Edit Site (replaces the removal in Change 13) |
+| 41 | Add Material: category, Paid / Unpaid status, optional supplier and invoice, camera or upload for the bill; only material and amount required |
+| 42 | Materials: no charts or images; Top Materials open in place; paid status on each receipt; Save and Back return to the list with the site kept |
+| 43 | Site page: Quick Actions first (Equipment added, Add Workers moved to Members), compact overview rows, no header photo or chart |
+| 44 | Site Photo Gallery with camera, multiple upload, compression and full-screen viewer with zoom |
+| 45 | Site documents shown as compact rows without large previews |
+| 46 | Expenses: latest five on the site overview, total and Add Expense at the top of the Expenses tab, full history without charts |
+| 47 | Entry forms opened from a stopped or completed site keep that site selected |
+| 48 | Site tab Members renamed Workers: a plain list of assigned workers, with Add Workers; Present / Absent buttons removed (replaces Change 12) |
+| 49 | Daily Wages: tick the workers who worked and enter one total for all of them; an amount per worker is optional (replaces the wage box per worker in Change 24) |
+| 50 | Daily Wages: working date is today, yesterday or any earlier date; workers added later can be picked for earlier dates |
+| 51 | Daily wages are saved as paid from the common project fund against the site and working date, and appear in the site's expenses |
+| 52 | Daily wages entries can be changed or deleted |
+| 53 | Daily Wages: a GPay screenshot can be attached for reference |
+| 54 | Home site cards: completion percentage and progress bar removed; status kept (replaces part of Change 39) |
+| 55 | Recent Activity redesigned: grouped by day, clearer amounts, site name on the right |
+| 56 | Site page: Gallery is a separate tab, next to Overview (replaces its place in the Overview, Change 44) |
+| 57 | Site cards: a different icon and colour for each status |
+| 58 | Forms: placeholder text removed from all fields |
+| 59 | Add and edit forms open with the first field to fill in highlighted and selected |
+| 60 | New logo, app icons and browser tab icon |
+| 61 | More sample photos in every site gallery, with credits on the Photo credits page |
 
 ## 10. For the development phase
 
