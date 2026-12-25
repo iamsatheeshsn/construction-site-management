@@ -417,7 +417,7 @@
     if (/^\d$/.test(e.key)) pinKey(e.key); else if (e.key === 'Backspace') { e.preventDefault(); pinDel(); }
   });
   const { loginPhone, pinProblem } = window.CF_RULES; const PHONE10 = 'Enter a 10-digit mobile number.';
-  const newPin = (next, again, phone) => { const bad = pinProblem(next.value, phone); return bad ? { [next.name]: bad } : next.value !== again.value ? { [again.name]: 'The two PINs are not the same.' } : null; };
+  const newPin = (next, again) => { const bad = pinProblem(next.value); return bad ? { [next.name]: bad } : next.value !== again.value ? { [again.name]: 'The two PINs are not the same.' } : null; };
   async function loggedIn(r) {
     if (r.other) await emptyDevice(); // another person's records never stay on the device
     fails = 0; doSync(); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // asks the browser not to clear the records when space is low
@@ -433,7 +433,7 @@
     },
     async first(f) {
       if (f.next.value === firstLogin.pin) return { next: 'Choose another PIN than the temporary one.' };
-      const e = newPin(f.next, f.again, loginPhone(firstLogin.phone)); if (e) return e;
+      const e = newPin(f.next, f.again); if (e) return e;
       const r = await A.login(firstLogin.phone, firstLogin.pin, f.next.value);
       if (!r.ok) { if (r.status !== 401) return { [r.field === 'next' || r.offline ? 'next' : 'again']: r.error }; authShow('login', r.error); return; } // the temporary PIN was replaced meanwhile
       firstLogin = null; await loggedIn(r);
@@ -449,7 +449,7 @@
     },
     async pin(f) {
       if (!/^\d{4}$/.test(f.current.value)) return { current: 'Enter 4 digits.' };
-      const e = newPin(f.next, f.again, (A.account() || {}).phone); if (e) return e;
+      const e = newPin(f.next, f.again); if (e) return e;
       const r = await A.api('auth/pin', { current: f.current.value, next: f.next.value }); if (!r.ok) return { [r.field || 'current']: r.error };
       await A.setPin(f.next.value); closeSheet(); toast(t('PIN changed. Other devices are logged out.'));
     },

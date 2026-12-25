@@ -15,7 +15,7 @@ export type Rules = {
   fundShortfall(amount: number, balance: number): number;
   normPhone(value: string): string | null;
   loginPhone(value: string): string | null;
-  pinProblem(pin: string, phone?: string): string;
+  pinProblem(pin: string): string;
   isGstin(value: string): boolean;
 };
 

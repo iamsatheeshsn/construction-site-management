@@ -12,7 +12,7 @@ export const POST = ownerRoute(async (_request, body, { user, session }) => {
   await forgetAttempts([...limits, phoneLimit(user.phone)]);
 
   const next = text(body.next, 10);
-  const problem = rules.pinProblem(next, user.phone);
+  const problem = rules.pinProblem(next);
   if (problem) return reply({ error: problem, field: "next" }, 400);
   await db().user.update({ where: { id: user.id }, data: { pin: next, pinTemporary: false } });
   await endSessions({ userId: user.id, id: { not: session.id } }); // other devices must log in again

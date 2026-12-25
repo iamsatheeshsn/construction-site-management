@@ -67,7 +67,6 @@
     'Wrong PIN. Try again.': 'PIN തെറ്റാണ്. വീണ്ടും ശ്രമിക്കുക.',
     'Wrong PIN. 1 try left.': 'PIN തെറ്റാണ്. ഒരു ശ്രമം കൂടി മാത്രം.',
     'The current PIN is wrong.': 'നിലവിലെ PIN തെറ്റാണ്.',
-    'Choose a PIN that is harder to guess.': 'എളുപ്പം ഊഹിക്കാനാവാത്ത PIN തിരഞ്ഞെടുക്കുക.',
     'Not recognised. Use your PIN.': 'തിരിച്ചറിഞ്ഞില്ല. PIN ഉപയോഗിക്കുക.',
     'Fingerprint could not be turned on. You can try again in Settings.': 'വിരലടയാളം ഓൺ ചെയ്യാനായില്ല. ക്രമീകരണങ്ങളിൽ വീണ്ടും ശ്രമിക്കാം.',
     'Fingerprint could not be turned on.': 'വിരലടയാളം ഓൺ ചെയ്യാനായില്ല.',

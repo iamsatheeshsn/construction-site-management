@@ -35,12 +35,12 @@ beforeEach(async () => {
 afterAll(async () => { await client.$disconnect(); await (await import("@/lib/db")).db().$disconnect(); });
 
 describe("changing the PIN", () => {
-  it("needs the current one, refuses easy ones, and logs out the other devices without erasing them", async () => {
+  it("needs the current one, takes any 4 digits, and logs out the other devices without erasing them", async () => {
     const phone = await signIn(); const laptop = await signIn();
     const change = (current: string, next: string) => send("pin", { current, next }, { cookie: laptop });
     expect((await change("0000", "6028")).status).toBe(400);
-    for (const easy of ["12", "abcd", "1111", "1234", "3456", "9447"]) expect((await change(PIN, easy)).status, easy).toBe(400); // 3456 and 9447 are parts of the phone number
-    expect((await change(PIN, "6028")).status).toBe(200);
+    for (const bad of ["12", "abcd", "12345", ""]) expect((await change(PIN, bad)).status, bad).toBe(400);
+    let now = PIN; for (const any of ["1111", "1234", "0000", "3456", "6028"]) { expect((await change(now, any)).status, any).toBe(200); now = any; }
     const r = await send("me", undefined, { cookie: phone });
     expect([r.status, (await r.json()).erase]).toEqual([401, false]);
     expect((await send("me", undefined, { cookie: laptop })).status).toBe(200);
@@ -72,7 +72,7 @@ describe("forgotten PIN", () => {
   it("the link sets a new PIN once, unlocks the number and logs out every device", async () => {
     const cookie = await signIn(); for (let i = 0; i < 11; i++) await login("0000", { ip: `9.9.9.${i}` });
     await ask(); const token = tokenOf(mail.links[0]);
-    expect((await send("reset", { token, pin: "1111" })).status).toBe(400);
+    expect((await send("reset", { token, pin: "111" })).status).toBe(400);
     const both = await Promise.all(["6028", "8306"].map((pin) => send("reset", { token, pin })));
     expect(both.map((r) => r.status).sort()).toEqual([200, 400]);
     expect((await send("me", undefined, { cookie })).status).toBe(401);

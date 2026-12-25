@@ -28,13 +28,9 @@
     const d = String(v || '').replace(/\D/g, '').replace(/^(0091|91|0)(?=\d{10}$)/, '');
     return /^[6-9]\d{9}$/.test(d) ? d : null;
   }
-  const EASY_PINS = ['1234', '4321', '0123', '3210', '1212', '2121', '1122', '2580', '0852', '6789', '9876', '2345', '5678', '1004', '2000'];
   // what is wrong with a new PIN, or '' when it is fine
-  function pinProblem(pin, phone) {
-    if (!/^\d{4}$/.test(String(pin))) return 'Enter 4 digits.';
-    const own = String(phone || ''); // the start or end of the owner's own number is the first thing a stranger tries
-    return /^(\d)\1{3}$/.test(pin) || EASY_PINS.includes(pin) || (own && (own.startsWith(pin) || own.endsWith(pin))) ? 'Choose a PIN that is harder to guess.' : '';
-  }
+  // any 4 digits may be chosen, by the owner's decision
+  const pinProblem = (pin) => (/^\d{4}$/.test(String(pin)) ? '' : 'Enter 4 digits.');
   function normPhone(v) {
     const all = String(v).replace(/\D/g, ''); const d = all.replace(/^(91|0)(?=\d{10}$)/, '');
     if (/^[6-9]\d{9}$/.test(d)) return d.slice(0, 5) + ' ' + d.slice(5);

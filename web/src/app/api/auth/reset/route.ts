@@ -10,7 +10,7 @@ export const POST = publicRoute(async (request, body) => {
   const pin = text(body.pin, 10);
   const reset = await findReset(text(body.token));
   if (!reset) return reply({ error: OLD_LINK, field: "pin" }, 400);
-  const problem = rules.pinProblem(pin, reset.user.phone);
+  const problem = rules.pinProblem(pin);
   if (problem) return reply({ error: problem, field: "pin" }, 400);
   return (await useReset(reset.id, reset.userId, pin)) ? reply({ ok: true }) : reply({ error: OLD_LINK, field: "pin" }, 400);
 });

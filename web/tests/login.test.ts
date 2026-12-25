@@ -109,7 +109,7 @@ describe("temporary PIN", () => {
   it("opens nothing until the owner has chosen another PIN", async () => {
     const r = await first(); expect([r.status, await r.json(), r.headers.get("set-cookie")]).toEqual([200, { temporary: true }, null]);
     expect(await client.session.count()).toBe(0);
-    for (const bad of [PIN, "1234", "12", "9447"]) { const x = await first(bad); expect([x.status, (await x.json()).field], bad).toEqual([400, "next"]); }
+    for (const bad of [PIN, "12", "abcd", "12345"]) { const x = await first(bad); expect([x.status, (await x.json()).field], bad).toEqual([400, "next"]); }
     expect((await first("6028", "0000")).status).toBe(401); expect(await client.session.count()).toBe(0);
     const ok = await first("6028"); expect(ok.status).toBe(200); expect((await send("me", undefined, { cookie: cookieOf(ok) })).status).toBe(200);
     expect(await client.user.findFirst({ select: { pin: true, pinTemporary: true } })).toEqual({ pin: "6028", pinTemporary: false }); // readable in the table, as the owner wants

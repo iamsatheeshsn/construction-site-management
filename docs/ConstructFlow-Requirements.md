@@ -6,7 +6,7 @@ Construction Site Management and Financial Tracking (Progressive Web App)
 |---|---|
 | Product | ConstructFlow – construction site management and financial tracking |
 | Document | Software requirements and functional specification |
-| Version | 2.34 – covers the working prototype including Changes 1–73, and login, security, records, sync, photos, documents, alerts and backups of the production app |
+| Version | 2.35 – covers the working prototype including Changes 1–73, and login, security, records, sync, photos, documents, alerts and backups of the production app |
 | Date | 25 December 2026 |
 | Live prototype | https://construction-site-management-two.vercel.app |
 | Source code | https://github.com/iamsatheeshsn/construction-site-management |
@@ -458,7 +458,7 @@ These rules apply to the production app and were built in step 2 of the build pl
 - **SEC-2** A device stays logged in for 60 days after its last use.
 - **SEC-3** After 5 wrong PINs from one place, login from there is blocked for 15 minutes. After 10 wrong PINs in a row from anywhere, the number is locked for 30 days, or until a new PIN is chosen.
 - **SEC-4** A forgotten PIN is replaced through a link that works once, for 30 minutes, or with a new temporary PIN set on the server. All devices must then log in again. How the link is sent (SMS, WhatsApp or email) is chosen with the hosting.
-- **SEC-5** The same PIN opens the app on the device, also without internet. The owner can turn on fingerprint or face unlock where the device supports it. Easy PINs, such as 1234 or the first or last four digits of the phone number, are refused.
+- **SEC-5** The same PIN opens the app on the device, also without internet. The owner can turn on fingerprint or face unlock where the device supports it. Any 4 digits can be chosen, as the owner decided on 25 December 2026. Only the temporary PIN cannot be kept at the first login.
 - **SEC-6** After 5 wrong PINs on the lock screen, the phone number and PIN are needed, which requires internet.
 - **SEC-7** The app locks after 5 minutes in the background. The open screen, including a half-filled form, is still there after unlocking.
 - **SEC-8** Settings lists all logged-in devices. Logging out a lost phone there blocks it at once and removes its records the next time the app on it is online.

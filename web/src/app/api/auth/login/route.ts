@@ -23,7 +23,7 @@ export const POST = publicRoute(async (request, body) => {
   if (user.pinTemporary) {
     const next = text(body.next, 10);
     if (!next) return reply({ temporary: true });
-    const problem = next === pin ? "Choose another PIN than the temporary one." : rules.pinProblem(next, phone);
+    const problem = next === pin ? "Choose another PIN than the temporary one." : rules.pinProblem(next);
     if (problem) return reply({ error: problem, field: "next" }, 400);
     const changed = await db().user.updateMany({ where: { id: user.id, pin, pinTemporary: true }, data: { pin: next, pinTemporary: false } });
     if (!changed.count) return reply({ error: "The phone number or PIN is wrong.", field: "pin" }, 401);
