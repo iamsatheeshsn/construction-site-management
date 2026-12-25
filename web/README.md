@@ -6,7 +6,7 @@ The confirmed prototype stays in `../prototype` and is not changed. This folder 
 - `src/` – the server (Next.js). `prisma/` – the MySQL tables.
 - `tests/` – the rules by hand-worked examples, against the prototype, and through MySQL.
 
-First time: copy `.env.example` to `.env`, fill in `AUTH_SECRET`, then run `npm install` and `npm run db:migrate`. The app starts empty; `npm run db:sample` fills an empty development database with the prototype's sample data (`scripts/sample/data.js`).
+First time: copy `.env.example` to `.env`, fill in `AUTH_SECRET`, then run `npm install` and `npm run db:migrate`. The app starts empty; `npm run db:sample` fills an empty development database with the prototype's sample data and gallery photos (`scripts/sample/`), and creates the sample owner if there is no owner yet.
 
 Then `npm run dev` starts the app and `npm test` runs the tests. The tests empty and refill their own databases, whose names end in `_test`.
 

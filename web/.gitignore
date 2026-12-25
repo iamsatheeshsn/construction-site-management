@@ -9,3 +9,5 @@ src/generated
 # backups, and what was restored from them
 /backups
 /restored
+# the login of the sample account on this computer
+/LOGIN.md

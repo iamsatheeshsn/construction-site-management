@@ -11,7 +11,7 @@
     "db:migrate": "prisma migrate deploy",
     "owner": "tsx --conditions=react-server scripts/owner.mts",
     "backup": "tsx --conditions=react-server scripts/backup.mts",
-    "db:sample": "tsx scripts/load-sample.mts",
+    "db:sample": "tsx --conditions=react-server scripts/load-sample.mts",
     "postinstall": "prisma generate"
   },
   "dependencies": {

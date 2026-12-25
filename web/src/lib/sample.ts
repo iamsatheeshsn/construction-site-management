@@ -1,10 +1,15 @@
 // Puts the prototype's sample data into an empty database, for development and tests only.
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { makeClient } from "./make-client";
+import { rules } from "./rules";
 
+const load = createRequire(path.join(process.cwd(), "package.json"));
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const SEED = createRequire(path.join(process.cwd(), "package.json"))("./scripts/sample/data.js") as any;
+export const SEED = load("./scripts/sample/data.js") as any;
+export const PHOTOS = load("./scripts/sample/photos.js") as Record<string, [file: string, name: string, date: string][]>;
 
 const d = (s: string | null) => (s ? new Date(`${s}T00:00:00Z`) : null);
 
@@ -30,4 +35,28 @@ export async function loadSample(client: ReturnType<typeof makeClient>) {
     await tx.attendance.createMany({ data: SEED.attendance.map((a: any) => ({ id: a.id, siteId: a.pid, workerId: a.wid, date: d(a.date), status: a.status, wage: a.wage, amount: a.amt, wagesPaymentId: a.day, ...made() })) });
     await tx.advanceRecovery.createMany({ data: SEED.adjustments.map((a: any) => ({ id: a.id, siteId: a.pid, workerId: a.wid, date: d(a.date), amount: a.amount, note: a.desc, ...made() })) });
   }, { timeout: 60_000 });
+}
+
+// Width and height, from the start-of-frame part of a JPEG file.
+function jpegSize(b: Buffer) {
+  for (let i = 2; i < b.length; i += 2 + b.readUInt16BE(i + 2)) if (b[i + 1] >= 0xc0 && b[i + 1] <= 0xc2) return { height: b.readUInt16BE(i + 5), width: b.readUInt16BE(i + 7) };
+  throw new Error("Not a JPEG photo.");
+}
+
+// The gallery photos of the sample sites. They are small, so each is its own preview, as in the prototype.
+export async function loadSamplePhotos(client: ReturnType<typeof makeClient>, put: (key: string, data: Uint8Array) => Promise<void>) {
+  const rows = [];
+  for (const [siteId, list] of Object.entries(PHOTOS)) for (const [i, [file, name, date]] of list.entries()) {
+    const data = readFileSync(path.join(process.cwd(), "..", "prototype", "img", `${file}.jpg`)); const id = `PH-${siteId}-${i + 1}`;
+    await put(`files/${id}/0`, data); await put(`files/${id}/thumb`, data);
+    rows.push({ id, kind: "photo" as const, siteId, name, mime: "image/jpeg", size: data.length, ...jpegSize(data), date: d(date)!, storageKey: `files/${id}`, thumbKey: `files/${id}/thumb`, createdAt: d(date)! });
+  }
+  await client.storedFile.createMany({ data: rows });
+  return rows.length;
+}
+
+// The prototype's owner, so there is someone who can log in. The PIN is chosen with a link, as for a real account.
+export async function sampleOwner(client: ReturnType<typeof makeClient>) {
+  const owner = await client.user.findFirst({ where: { role: "owner", deletedAt: null } });
+  return owner ?? client.user.create({ data: { id: randomUUID(), name: SEED.people[0].name, phone: rules.loginPhone(SEED.people[0].phone)! } });
 }

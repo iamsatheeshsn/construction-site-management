@@ -1,9 +1,10 @@
 // Saves the sample data in MySQL, reads it back, and checks that every figure is still the same.
 // Uses its own database (constructflow_test), which is emptied on each run.
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadBook, type Book } from "@/lib/book";
 import { rules } from "@/lib/rules";
-import { loadSample, SEED } from "@/lib/sample";
+import { loadSample, loadSamplePhotos, PHOTOS, sampleOwner, SEED } from "@/lib/sample";
 import { freshTestDb } from "./helpers/test-db";
 import { sampleTables } from "./sample-tables";
 
@@ -49,5 +50,14 @@ describe("records kept in MySQL", () => {
   });
   it("will not put sample data into a database that is in use", async () => {
     await expect(loadSample(client)).rejects.toThrow(/already holds sites/);
+  });
+  it("adds the prototype's gallery photos and its owner", async () => {
+    const app = readFileSync(new URL("../../prototype/js/app.js", import.meta.url), "utf8"); const list = /const SAMPLE_PHOTOS = (\{[\s\S]*?\n {2}\});/.exec(app)![1];
+    expect(PHOTOS).toEqual(new Function(`return ${list}`)());
+    const kept = new Map<string, Uint8Array>();
+    expect(await loadSamplePhotos(client, async (k, data) => { kept.set(k, data); })).toBe(33); expect(kept.size).toBe(66);
+    for (const f of await client.storedFile.findMany()) { const data = kept.get(`${f.storageKey}/0`)!; expect([data.length, data[0], f.width! > 200, f.height! > 200]).toEqual([f.size, 0xff, true, true]); }
+    const owner = await sampleOwner(client); expect([owner.name, owner.phone, owner.pinHash]).toEqual(["Shijesh", "9447021583", null]);
+    expect((await sampleOwner(client)).id).toBe(owner.id); // never a second owner
   });
 });
