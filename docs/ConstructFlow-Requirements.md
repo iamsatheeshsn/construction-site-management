@@ -6,8 +6,8 @@ Construction Site Management and Financial Tracking (Progressive Web App)
 |---|---|
 | Product | ConstructFlow – construction site management and financial tracking |
 | Document | Software requirements and functional specification |
-| Version | 2.27 – covers the working prototype including Changes 1–73 |
-| Date | 24 December 2026 |
+| Version | 2.32 – covers the working prototype including Changes 1–73, and login, security, records, sync, photos, documents, alerts and backups of the production app |
+| Date | 25 December 2026 |
 | Live prototype | https://construction-site-management-two.vercel.app |
 | Source code | https://github.com/iamsatheeshsn/construction-site-management |
 | Status | Prototype approved for review. Full development to follow. |
@@ -260,10 +260,12 @@ The app raises these alerts automatically:
 
 - a site has used 90% or more of its budget, or its cost to date is above the budget;
 - wages are not entered today for a site with workers assigned (tapping it opens that site's Wages screen);
-- funds available for a site are below ₹1,50,000;
-- large amounts are due to a supplier;
+- funds available for a site that has started are below ₹1,50,000;
+- more than ₹50,000 is due to a supplier (every such supplier is listed);
 - wages due this week;
-- final P&L is ready for a completed site.
+- final P&L is ready for a completed site (shown for 30 days after completion);
+- entries on this device were not accepted by the server, or have been waiting for more than 2 days (production app);
+- no backup was made for more than 2 days (production app).
 
 Alerts are grouped as **Needs attention**, **Payments due** and **Updates**, each with a count; tapping a group heading collapses or opens it. Every alert is a compact row with a coloured icon, the site or supplier, the kind of alert, and the amount or percentage. Budget alerts also show a thin bar. Tapping an alert opens the related screen; a small button on the row goes straight to Daily Wages (Enter), Receive Funds (Add) or Pay Supplier (Pay now).
 
@@ -447,3 +449,58 @@ The prototype proves the screens and rules. The production build must add:
 - server-side checks on every entry, matching the rules in section 4;
 - automated tests for every calculation in section 4;
 - optional for later: staff logins with limited access, SMS or WhatsApp payment receipts, and repayment tracking for loans.
+
+### 10.1 Login and security (production app)
+
+These rules apply to the production app and were built in step 2 of the build plan.
+
+- **SEC-1** The owner logs in with a phone number (10-digit Indian mobile, with or without +91) and a 4-digit PIN. Every server address needs this login, except the login itself, PIN reset and a health check.
+- **SEC-2** A device stays logged in for 60 days after its last use.
+- **SEC-3** After 5 wrong PINs from one place, login from there is blocked for 15 minutes. After 10 wrong PINs in a row from anywhere, the number is locked for 30 days, or until a new PIN is chosen.
+- **SEC-4** A forgotten PIN is replaced through a link that works once, for 30 minutes. All devices must then log in again. How the link is sent (SMS, WhatsApp or email) is chosen with the hosting.
+- **SEC-5** The same PIN opens the app on the device, also without internet. The owner can turn on fingerprint or face unlock where the device supports it. Easy PINs, such as 1234 or the first or last four digits of the phone number, are refused.
+- **SEC-6** After 5 wrong PINs on the lock screen, the phone number and PIN are needed, which requires internet.
+- **SEC-7** The app locks after 5 minutes in the background. The open screen, including a half-filled form, is still there after unlocking.
+- **SEC-8** Settings lists all logged-in devices. Logging out a lost phone there blocks it at once and removes its records the next time the app on it is online.
+- **SEC-9** Changing the PIN logs out all other devices. After a phone is lost, the PIN should be changed as well. Logging out removes the records kept on that device.
+- **SEC-10** The menu (☰) button on Home is shown again and opens the Menu screen, which includes Settings. This replaces the hidden menu in FR-1.2.
+- **SEC-11** In every form, an error message is shown under the field it is about, and that field is marked in red. All empty required fields are marked at once. The page stays where it is unless the field cannot be seen, and the message goes away when the field is changed.
+
+### 10.2 Records and sync (production app)
+
+These rules apply to the production app and were built in step 3 of the build plan. "Reset demo data" (FR-17.4) and the sample data (section 8) are only in the prototype.
+
+- **SYNC-1** Every entry is saved on the device first and then sent to the server. It leaves the waiting list only when the server has confirmed it. An entry that is sent twice is still kept once.
+- **SYNC-2** An entry is accepted completely or not at all. A material with its payment and loan, or a day's wages with its workers, always stay together.
+- **SYNC-3** If the same record is changed on two devices, the later change is kept. The other change is shown as "Not used" in Recent Activity. Different details of the same site, worker or supplier are both kept.
+- **SYNC-4** The server checks every entry with the same rules as the forms. A refused entry stays on the device with its reason in Settings, where it can be tried again or removed. It does not hold up other entries.
+- **SYNC-5** Expenses, material entries, funds received, supplier payments and worker payments can be edited and deleted after a confirmation. What was recorded with an entry (payment, loan, recovered advance) follows it.
+- **SYNC-6** Recent Activity has a second list, "Edited and deleted", with the old and new values, the date and the person. A deleted entry can be brought back from there.
+- **SYNC-7** Opening figures can be entered for a site that was running before the app: funds received from each person, cost by category, supplier dues and worker advances, up to one date. They can be changed later.
+- **SYNC-8** Before logout, the app shows how many entries, photos and documents are only on that device and would be lost.
+- **SYNC-9** A new account starts with the four budget categories and ten standard materials, and no sites or sample data. The app uses the real date, and dates in the future are refused.
+- **SYNC-10** Photos and documents follow the rules in section 10.3.
+
+### 10.3 Photos and documents (production app)
+
+These rules apply to the production app and were built in step 4 of the build plan. The files can be kept in a private folder on the server or in private S3-type storage. The choice is made with the hosting.
+
+- **FILE-1** Bill photos, GPay screenshots, worker photos, gallery photos and documents are saved on the device first and then uploaded. They wait on the device while there is no internet, also when the app is closed.
+- **FILE-2** Entries do not wait for their photos. A large file is sent in parts, and after a break only the missing parts are sent.
+- **FILE-3** Files are kept in private storage. Every file is checked for a valid login each time it is opened, so a copied link does not open without a login.
+- **FILE-4** Small pictures of photos from another device are fetched after a sync. The full photo or document is fetched when it is opened, and then also opens without internet. Each device keeps about 200 MB of uploaded files and removes the oldest ones first. A file that is not uploaded yet is never removed to make room.
+- **FILE-5** A small sign shows which files are waiting to upload, and which are not uploaded yet from the other device. Settings and the sync sign at the top count them.
+- **FILE-6** A deleted photo or document can be brought back from Recent Activity. The bill photo of an entry is deleted and brought back with the entry.
+- **FILE-7** Only photos (saved as JPEG) and PDF files up to 15 MB are accepted. The server checks the content, not only the name.
+
+### 10.4 Backup, export and check of totals (production app)
+
+These rules apply to the production app and were built in step 5 of the build plan. The place where backups are kept is chosen with the hosting. It must not be the same disk as the records.
+
+- **BACK-1** The server makes a backup every night after 2:00. If it was off at that time, the backup is made as soon as it runs again. The owner can also make one with "Back up now".
+- **BACK-2** A backup holds every record, the change history, and a copy of every uploaded photo and document. Each new backup file is read back and checked before it counts. PIN codes and logins are never in a backup.
+- **BACK-3** Kept are the backups of the past 30 days and the last one of each month for a year. Photo and document copies are kept.
+- **BACK-4** The Backup and export screen (in Settings) lists the latest backups. Each can be downloaded by the logged-in owner. The download holds all records, but no photos.
+- **BACK-5** "Export to Excel" saves one file with every site, budget, payment, material, wage, person and total. It also works offline.
+- **BACK-6** "Check the totals" compares the figures in the reports with totals that the server adds up on its own, and shows any difference.
+- **BACK-7** A backup is restored on the server, into an empty database only, so it never writes over records. The restored records and totals are compared with the backup. Afterwards the owner chooses a new PIN, and every device fetches the restored records. Entries that reached the server after that backup must be entered again.

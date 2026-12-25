@@ -26,3 +26,7 @@ Or open `http://localhost/construction_site_management/prototype/` under XAMPP. 
 ## Photo credits
 
 Site and material photos are from Wikimedia Commons, used under their licences (CC BY, CC BY-SA, public domain or GODL-India). The full list with authors and licences is on the in-app **More → Photo credits** screen. Worker and partner portraits are drawn illustrations, not photos of real people.
+
+## Production app
+
+The real app is being built in `web/`. See `web/README.md` and `docs/ConstructFlow-Build-Plan.md`.

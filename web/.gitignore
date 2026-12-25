@@ -1,0 +1,11 @@
+node_modules
+.next
+.env
+next-env.d.ts
+*.tsbuildinfo
+src/generated
+# photos and documents
+/storage*
+# backups, and what was restored from them
+/backups
+/restored

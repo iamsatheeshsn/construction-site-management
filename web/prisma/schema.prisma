@@ -1,0 +1,554 @@
+// ConstructFlow – one owner's building sites, money, materials and workers.
+//
+// Ids are made on the device (so entries can be saved offline) and never change.
+// Money is DECIMAL(14,2): exact to the paisa. Dates without a time are DATE.
+// Nothing is erased: deletedAt marks a record as deleted, and ActivityEntry keeps the earlier values.
+// `opening` marks figures entered once for a site that was already running before the app was used.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+enum UserRole {
+  owner
+  staff
+}
+
+enum SiteStatus {
+  active // shown as "On Going"
+  stopped
+  completed
+}
+
+enum FundType {
+  revenue // client income
+  investment // loan or own money
+}
+
+enum PaymentKind {
+  expense
+  supplier
+  wages // one daily total for a site
+  salary // older entries, paid worker by worker
+  advance
+}
+
+enum AttendanceStatus {
+  present
+  half
+  absent
+}
+
+enum FileKind {
+  document
+  photo
+  bill // bill photo or GPay screenshot
+  portrait // worker photo
+}
+
+model User {
+  id        String    @id @db.VarChar(40)
+  name      String    @db.VarChar(120)
+  phone     String    @unique @db.VarChar(15) // 10 digits, used to log in
+  email     String?   @unique @db.VarChar(190)
+  pinHash   String?   @db.VarChar(255)
+  role      UserRole  @default(owner)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  activity ActivityEntry[]
+  sessions Session[]
+  resets   PinReset[]
+
+  @@map("users")
+}
+
+// One logged-in phone or laptop. Only a hash of its key is kept, so a copy of the database cannot be used to log in.
+model Session {
+  id         String    @id @db.VarChar(40)
+  userId     String    @db.VarChar(40)
+  tokenHash  String    @unique @db.Char(64)
+  device     String    @db.VarChar(80) // for example "Chrome on Android"
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+  expiresAt  DateTime
+  endedAt    DateTime?
+  erase      Boolean   @default(false) // logged out from another device: that device erases its records when it is next online
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, endedAt])
+  @@map("sessions")
+}
+
+model PinReset {
+  id        String    @id @db.VarChar(40)
+  userId    String    @db.VarChar(40)
+  tokenHash String    @unique @db.Char(64)
+  createdAt DateTime  @default(now())
+  expiresAt DateTime
+  usedAt    DateTime?
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("pin_resets")
+}
+
+// Counts tries, to block PIN guessing. The key is a hash of the phone number and network address.
+model LoginAttempt {
+  id  BigInt   @id @default(autoincrement())
+  key String   @db.Char(64)
+  at  DateTime @default(now())
+
+  @@index([key, at])
+  @@map("login_attempts")
+}
+
+model Person {
+  id          String    @id @db.VarChar(40)
+  name        String    @db.VarChar(120)
+  role        String    @db.VarChar(30) // Owner, Partner, Client, Other
+  phone       String?   @db.VarChar(30)
+  place       String?   @db.VarChar(120)
+  address     String?   @db.VarChar(300)
+  notes       String?   @db.VarChar(500)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById String?   @db.VarChar(40)
+  deletedAt   DateTime?
+  rev         Int       @default(1) // number of the change that last touched it
+  editedAt    DateTime? // when it was last changed on a device
+  editedOn    String?   @db.VarChar(40) // which device
+
+  sites    Site[]
+  receipts FundReceipt[]
+  funding  PaymentFunding[]
+  paid     Payment[]
+
+  @@index([rev])
+  @@map("people")
+}
+
+model BudgetCategory {
+  id          String    @id @db.VarChar(40)
+  name        String    @db.VarChar(60)
+  nameMl      String?   @db.VarChar(120)
+  color       String    @db.VarChar(9)
+  share       Decimal   @default(0) @db.Decimal(5, 4) // standard share of a budget
+  custom      Boolean   @default(false)
+  position    Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById String?   @db.VarChar(40)
+  deletedAt   DateTime?
+  rev         Int       @default(1) // number of the change that last touched it
+  editedAt    DateTime? // when it was last changed on a device
+  editedOn    String?   @db.VarChar(40) // which device
+
+  budgets  SiteBudget[]
+  payments Payment[]
+
+  @@index([rev])
+  @@map("budget_categories")
+}
+
+model Site {
+  id          String     @id @db.VarChar(40)
+  name        String     @db.VarChar(160)
+  location    String     @db.VarChar(160)
+  areaSqFt    Int?
+  description String?    @db.Text
+  start       DateTime   @db.Date
+  expectedEnd DateTime?  @db.Date
+  actualEnd   DateTime?  @db.Date
+  status      SiteStatus @default(active)
+  progress    Int        @default(0) // 0 to 100
+  budget      Decimal    @db.Decimal(14, 2)
+  clientId    String     @db.VarChar(40)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  createdById String?    @db.VarChar(40)
+  deletedAt   DateTime?
+  rev         Int        @default(1) // number of the change that last touched it
+  editedAt    DateTime? // when it was last changed on a device
+  editedOn    String?    @db.VarChar(40) // which device
+
+  client      Person            @relation(fields: [clientId], references: [id])
+  budgets     SiteBudget[]
+  assignments Assignment[]
+  materials   MaterialReceipt[]
+  attendance  Attendance[]
+  payments    Payment[]
+  recoveries  AdvanceRecovery[]
+  receipts    FundReceipt[]
+  files       StoredFile[]
+
+  @@index([rev])
+  @@map("sites")
+}
+
+model SiteBudget {
+  siteId     String   @db.VarChar(40)
+  categoryId String   @db.VarChar(40)
+  amount     Decimal  @db.Decimal(14, 2)
+  updatedAt  DateTime @updatedAt
+
+  site     Site           @relation(fields: [siteId], references: [id])
+  category BudgetCategory @relation(fields: [categoryId], references: [id])
+
+  @@id([siteId, categoryId])
+  @@map("site_budgets")
+}
+
+model Supplier {
+  id          String    @id @db.VarChar(40)
+  name        String    @db.VarChar(160)
+  contact     String?   @db.VarChar(120)
+  phone       String?   @db.VarChar(30)
+  address     String?   @db.VarChar(300)
+  gstin       String?   @db.VarChar(15)
+  deals       String?   @db.VarChar(200) // items supplied
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById String?   @db.VarChar(40)
+  deletedAt   DateTime?
+  rev         Int       @default(1) // number of the change that last touched it
+  editedAt    DateTime? // when it was last changed on a device
+  editedOn    String?   @db.VarChar(40) // which device
+
+  materials Material[]
+  receipts  MaterialReceipt[]
+  payments  Payment[]
+
+  @@index([rev])
+  @@map("suppliers")
+}
+
+model Material {
+  id          String    @id @db.VarChar(40)
+  name        String    @db.VarChar(80)
+  shortName   String    @db.VarChar(50)
+  nameMl      String?   @db.VarChar(120)
+  groupName   String    @db.VarChar(40)
+  unit        String    @db.VarChar(20)
+  rate        Decimal?  @db.Decimal(12, 2)
+  supplierId  String?   @db.VarChar(40) // usual supplier
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById String?   @db.VarChar(40)
+  deletedAt   DateTime?
+  rev         Int       @default(1) // number of the change that last touched it
+  editedAt    DateTime? // when it was last changed on a device
+  editedOn    String?   @db.VarChar(40) // which device
+
+  supplier Supplier?         @relation(fields: [supplierId], references: [id])
+  receipts MaterialReceipt[]
+
+  @@index([rev])
+  @@map("materials")
+}
+
+model MaterialReceipt {
+  id          String    @id @db.VarChar(40)
+  siteId      String    @db.VarChar(40)
+  supplierId  String?   @db.VarChar(40)
+  materialId  String?   @db.VarChar(40) // empty only for opening supplier dues
+  date        DateTime  @db.Date
+  quantity    Decimal   @default(0) @db.Decimal(14, 3)
+  unit        String?   @db.VarChar(20)
+  rate        Decimal   @default(0) @db.Decimal(12, 2)
+  amount      Decimal   @db.Decimal(14, 2)
+  invoiceNo   String?   @db.VarChar(60)
+  vehicleNo   String?   @db.VarChar(30)
+  note        String?   @db.VarChar(500)
+  billFileId  String?   @db.VarChar(40)
+  opening     Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById String?   @db.VarChar(40)
+  deletedAt   DateTime?
+  rev         Int       @default(1) // number of the change that last touched it
+  editedAt    DateTime? // when it was last changed on a device
+  editedOn    String?   @db.VarChar(40) // which device
+
+  site     Site        @relation(fields: [siteId], references: [id])
+  supplier Supplier?   @relation(fields: [supplierId], references: [id])
+  material Material?   @relation(fields: [materialId], references: [id])
+  bill     StoredFile? @relation("receiptBill", fields: [billFileId], references: [id])
+  payments Payment[]
+
+  @@index([siteId, date])
+  @@index([rev])
+  @@map("material_receipts")
+}
+
+model Worker {
+  id          String    @id @db.VarChar(40)
+  name        String    @db.VarChar(120)
+  trade       String    @db.VarChar(60)
+  dailyWage   Decimal   @db.Decimal(10, 2)
+  phone       String?   @db.VarChar(30)
+  homeTown    String?   @db.VarChar(120)
+  joined      DateTime? @db.Date
+  photoFileId String?   @db.VarChar(40)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById String?   @db.VarChar(40)
+  deletedAt   DateTime?
+  rev         Int       @default(1) // number of the change that last touched it
+  editedAt    DateTime? // when it was last changed on a device
+  editedOn    String?   @db.VarChar(40) // which device
+
+  photo       StoredFile?       @relation("workerPhoto", fields: [photoFileId], references: [id])
+  assignments Assignment[]
+  attendance  Attendance[]
+  payments    Payment[]
+  recoveries  AdvanceRecovery[]
+
+  @@index([rev])
+  @@map("workers")
+}
+
+model Assignment {
+  id          String    @id @db.VarChar(40)
+  workerId    String    @db.VarChar(40)
+  siteId      String    @db.VarChar(40)
+  fromDate    DateTime  @db.Date
+  toDate      DateTime? @db.Date
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById String?   @db.VarChar(40)
+  deletedAt   DateTime?
+  rev         Int       @default(1) // number of the change that last touched it
+  editedAt    DateTime? // when it was last changed on a device
+  editedOn    String?   @db.VarChar(40) // which device
+
+  worker Worker @relation(fields: [workerId], references: [id])
+  site   Site   @relation(fields: [siteId], references: [id])
+
+  @@index([siteId, fromDate])
+  @@index([rev])
+  @@map("site_assignments")
+}
+
+model Attendance {
+  id             String           @id @db.VarChar(40)
+  siteId         String           @db.VarChar(40)
+  workerId       String           @db.VarChar(40)
+  date           DateTime         @db.Date
+  status         AttendanceStatus @default(present)
+  wage           Decimal          @default(0) @db.Decimal(10, 2) // older entries, recorded worker by worker
+  amount         Decimal?         @db.Decimal(10, 2) // this worker's part of a daily total (optional)
+  wagesPaymentId String?          @db.VarChar(40) // the daily wages entry it belongs to
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  createdById    String?          @db.VarChar(40)
+  deletedAt      DateTime?
+  rev            Int              @default(1) // number of the change that last touched it
+  editedAt       DateTime? // when it was last changed on a device
+  editedOn       String?          @db.VarChar(40) // which device
+
+  site         Site     @relation(fields: [siteId], references: [id])
+  worker       Worker   @relation(fields: [workerId], references: [id])
+  wagesPayment Payment? @relation(fields: [wagesPaymentId], references: [id])
+
+  @@index([siteId, date])
+  @@index([workerId, date])
+  @@index([rev])
+  @@map("attendance")
+}
+
+model FundReceipt {
+  id          String    @id @db.VarChar(40)
+  siteId      String    @db.VarChar(40)
+  personId    String    @db.VarChar(40)
+  date        DateTime  @db.Date
+  amount      Decimal   @db.Decimal(14, 2)
+  type        FundType
+  mode        String    @db.VarChar(30)
+  reference   String?   @db.VarChar(120)
+  note        String?   @db.VarChar(500)
+  opening     Boolean   @default(false)
+  paymentId   String?   @db.VarChar(40) // recorded together with this payment
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById String?   @db.VarChar(40)
+  deletedAt   DateTime?
+  rev         Int       @default(1) // number of the change that last touched it
+  editedAt    DateTime? // when it was last changed on a device
+  editedOn    String?   @db.VarChar(40) // which device
+
+  site    Site     @relation(fields: [siteId], references: [id])
+  payment Payment? @relation(fields: [paymentId], references: [id])
+  person  Person   @relation(fields: [personId], references: [id])
+
+  @@index([siteId, date])
+  @@index([rev])
+  @@map("fund_receipts")
+}
+
+model Payment {
+  id                String      @id @db.VarChar(40)
+  siteId            String      @db.VarChar(40)
+  kind              PaymentKind
+  categoryId        String      @db.VarChar(40)
+  date              DateTime    @db.Date
+  amount            Decimal     @db.Decimal(14, 2)
+  mode              String      @db.VarChar(30)
+  reference         String?     @db.VarChar(120)
+  description       String?     @db.VarChar(300)
+  notes             String?     @db.Text
+  supplierId        String?     @db.VarChar(40)
+  materialReceiptId String?     @db.VarChar(40) // the purchase this payment was entered with
+  workerId          String?     @db.VarChar(40)
+  vehicle           String?     @db.VarChar(80)
+  paidTo            String?     @db.VarChar(120)
+  paidToInfo        String?     @db.VarChar(300) // driver details
+  paidById          String?     @db.VarChar(40) // who handed over the money
+  billFileId        String?     @db.VarChar(40)
+  opening           Boolean     @default(false)
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+  createdById       String?     @db.VarChar(40)
+  deletedAt         DateTime?
+  rev               Int         @default(1) // number of the change that last touched it
+  editedAt          DateTime? // when it was last changed on a device
+  editedOn          String?     @db.VarChar(40) // which device
+
+  site            Site              @relation(fields: [siteId], references: [id])
+  category        BudgetCategory    @relation(fields: [categoryId], references: [id])
+  supplier        Supplier?         @relation(fields: [supplierId], references: [id])
+  materialReceipt MaterialReceipt?  @relation(fields: [materialReceiptId], references: [id])
+  worker          Worker?           @relation(fields: [workerId], references: [id])
+  paidBy          Person?           @relation(fields: [paidById], references: [id])
+  bill            StoredFile?       @relation("paymentBill", fields: [billFileId], references: [id])
+  funding         PaymentFunding[] // whose fund
+  attendance      Attendance[]
+  ownMoney        FundReceipt[] // the loan recorded when the person did not have enough
+  recoveries      AdvanceRecovery[]
+
+  @@index([siteId, date])
+  @@index([siteId, kind])
+  @@index([rev])
+  @@map("payments")
+}
+
+model PaymentFunding {
+  paymentId String  @db.VarChar(40)
+  personId  String  @db.VarChar(40)
+  amount    Decimal @db.Decimal(14, 2)
+
+  payment Payment @relation(fields: [paymentId], references: [id])
+  person  Person  @relation(fields: [personId], references: [id])
+
+  @@id([paymentId, personId])
+  @@map("payment_funding")
+}
+
+model AdvanceRecovery {
+  id          String    @id @db.VarChar(40)
+  siteId      String    @db.VarChar(40)
+  workerId    String    @db.VarChar(40)
+  date        DateTime  @db.Date
+  amount      Decimal   @db.Decimal(10, 2)
+  note        String?   @db.VarChar(300)
+  paymentId   String?   @db.VarChar(40) // recorded together with this payment
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById String?   @db.VarChar(40)
+  deletedAt   DateTime?
+  rev         Int       @default(1) // number of the change that last touched it
+  editedAt    DateTime? // when it was last changed on a device
+  editedOn    String?   @db.VarChar(40) // which device
+
+  site    Site     @relation(fields: [siteId], references: [id])
+  payment Payment? @relation(fields: [paymentId], references: [id])
+  worker  Worker   @relation(fields: [workerId], references: [id])
+
+  @@index([siteId, date])
+  @@index([rev])
+  @@map("advance_recoveries")
+}
+
+model StoredFile {
+  id          String    @id @db.VarChar(40)
+  kind        FileKind
+  siteId      String?   @db.VarChar(40)
+  docType     String?   @db.VarChar(40) // contract, drawing, permit, estimate, client ID, other
+  name        String    @db.VarChar(200)
+  mime        String    @db.VarChar(80)
+  size        Int
+  width       Int?
+  height      Int?
+  pages       Int?
+  storageKey  String?   @db.VarChar(300) // where the file is kept; empty until it is uploaded
+  thumbKey    String?   @db.VarChar(300)
+  date        DateTime  @db.Date
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById String?   @db.VarChar(40)
+  deletedAt   DateTime?
+  rev         Int       @default(1) // number of the change that last touched it
+  editedAt    DateTime? // when it was last changed on a device
+  editedOn    String?   @db.VarChar(40)
+
+  site         Site?             @relation(fields: [siteId], references: [id])
+  receiptBills MaterialReceipt[] @relation("receiptBill")
+  paymentBills Payment[]         @relation("paymentBill")
+  workerPhotos Worker[]          @relation("workerPhoto")
+
+  @@index([siteId, kind])
+  @@index([rev])
+  @@map("files")
+}
+
+model ActivityEntry {
+  id       String   @id @db.VarChar(40)
+  at       DateTime @default(now())
+  userId   String?  @db.VarChar(40)
+  action   String   @db.VarChar(20) // add, edit, delete, restore, unused (an older change that arrived after a later one)
+  record   String   @db.VarChar(40) // table name
+  recordId String   @db.VarChar(40)
+  summary  String   @db.VarChar(300)
+  before   Json? // earlier values, so a change can be looked up or undone
+  after    Json?
+
+  changeId String? @db.VarChar(40)
+  rev      Int     @default(0)
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([at])
+  @@index([rev])
+  @@index([changeId])
+  @@index([record, recordId])
+  @@map("activity")
+}
+
+// One row. `rev` goes up by one with every change, so a device only asks for what is newer than its own number.
+// `book` is a different value in every database, so a device notices when it is talking to another one.
+model SyncState {
+  id   Int    @id
+  rev  Int
+  book String @db.VarChar(40)
+
+  @@map("sync_state")
+}
+
+// Every change received from a device, by the number the device gave it. A change sent twice is found here and not done again.
+model SyncChange {
+  id     String   @id @db.VarChar(40)
+  userId String   @db.VarChar(40)
+  device String   @db.VarChar(40)
+  label  String   @db.VarChar(300)
+  at     DateTime @default(now())
+  unused Boolean  @default(false)
+
+  @@map("sync_changes")
+}
