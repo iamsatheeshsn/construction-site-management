@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
   const ML = {
-    'Completion': 'പൂർത്തീകരണം', 'Home': 'ഹോം', 'Sites': 'സൈറ്റുകൾ', 'Reports': 'റിപ്പോർട്ടുകൾ', 'More': 'കൂടുതൽ',
+    'Completion': 'പൂർത്തീകരണം', 'Home': 'ഹോം', 'Sites': 'സൈറ്റുകൾ', 'Site Details': 'സൈറ്റ് വിവരങ്ങൾ', 'Reports': 'റിപ്പോർട്ടുകൾ', 'More': 'കൂടുതൽ',
     'Hello': 'നമസ്കാരം', 'Manage your construction business': 'നിങ്ങളുടെ നിർമ്മാണ ബിസിനസ് നിയന്ത്രിക്കുക',
     'Total Budget': 'ആകെ ബജറ്റ്', 'Total Spent': 'ആകെ ചെലവ്', 'Available': 'ലഭ്യമായ തുക', 'Progress': 'പുരോഗതി',
     'Quick Actions': 'ദ്രുത പ്രവർത്തനങ്ങൾ', 'View All': 'എല്ലാം കാണുക', 'Add Material': 'സാമഗ്രി ചേർക്കുക',

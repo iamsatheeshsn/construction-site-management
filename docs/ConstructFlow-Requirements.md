@@ -6,7 +6,7 @@ Construction Site Management and Financial Tracking (Progressive Web App)
 |---|---|
 | Product | ConstructFlow – construction site management and financial tracking |
 | Document | Software requirements and functional specification |
-| Version | 2.25 – covers the working prototype including Changes 1–71 |
+| Version | 2.27 – covers the working prototype including Changes 1–73 |
 | Date | 24 December 2026 |
 | Live prototype | https://construction-site-management-two.vercel.app |
 | Source code | https://github.com/iamsatheeshsn/construction-site-management |
@@ -89,7 +89,7 @@ Requirement IDs are used for tracking during development and testing.
 - **FR-1.7 Dropdowns** use 13 px text. Tapping one opens the app's own list from the bottom of the screen (the current choice ticked, a search box for lists longer than eight items) instead of the phone's large built-in list. Keyboard users keep the normal dropdown.
 - **FR-1.8 Updates:** when a new version is published, an open app updates itself the next time it is opened or brought back to the screen. If the user is in the middle of a form, a "Tap to update" bar is shown instead, so nothing typed is lost.
 - **FR-1.9 Look:** green as the main colour with bright, colour-coded icons (the same colour means the same kind of entry everywhere) on one plain soft mint page background (#EAF5EE), without coloured panels or background gradients, in a compact layout matched to the Club application: text of about 11 to 14 px, fields and buttons about 36 px high, small icons, and the full width of the phone screen. Every form uses the same sizes. All cards share one style: white with rounded corners, a thin line and a soft shadow, the card's heading separated by a thin line, compact padding (about 10 px) and an equal gap of about 9 px between cards. List rows stay about 40 px high so they are easy to tap. The typeface is Plus Jakarta Sans, with Anek Malayalam for Malayalam text.
-- **FR-1.10 Forms:** form fields have no placeholder (example) text; labels and short hints say what to enter. Every add or edit form and pop-up opens with its first field to fill in already highlighted and selected. Dates and dropdowns that already have a value, such as the site, are passed over.
+- **FR-1.10 Forms:** form fields have no placeholder (example) text; labels and short hints say what to enter. Add and edit forms and pop-ups open without any field selected, so the keyboard appears only when the user taps a field.
 - **FR-1.11 Logo:** a green rounded tile with one white line that draws a roof and wall, curls into a C and flows out as a wave, around a lit window. The same logo is used on the opening screen, PIN screen, Home title bar, printed reports and the installed app icon. The browser tab icon is a simplified version that stays clear at small sizes.
 - **FR-1.7** The Activity log lists entries newest first in the same style as Home (FR-2.6), one card per day with the day's total money in and money out (material purchases are not counted), and a "show more" button.
 
@@ -121,7 +121,7 @@ Requirement IDs are used for tracking during development and testing.
 
 - **FR-4.1** The title bar shows the site name, location and area (sq ft). The site's own Quick Actions come first, five small green buttons in one row: **Add Expense, Add Income, Add Material, Wages and Equipment**. Each opens with that site already chosen. Equipment opens the expense form with Equipment & Transportation selected. Add Workers for a site is on its Workers tab.
 - **FR-4.2** Tabs, directly below the Quick Actions: Overview, **Gallery**, Documents, Expenses, Materials, Funds, Workers, Budget, P&L. Gallery is second, so it is visible on a phone without scrolling the tabs.
-- **FR-4.3 Overview:** one compact card with status, completion bar, and two rows of two values: Start Date and Expected Completion; Budget and Amount Spent. Below it: the five latest expenses with Add Expense and a link to the full history, funds and dues, client contact details and the project description. There is no header photo and no chart.
+- **FR-4.3 Overview:** one compact card with a small status icon beside the site title (location and area under it, status on the right), the completion bar, and two rows of two values: Start Date and Expected Completion; Budget and Amount Spent. Below it: the five latest expenses with Add Expense and a link to the full history, funds and dues, client contact details and the project description. There is no header photo, picture band or chart. The top bar shows "Site Details" here and the site name on the other tabs.
 - **FR-4.4** The Documents tab shows the number of documents as a badge.
 - **FR-4.5 Photo Gallery:** each site has a separate Gallery tab for its construction photos. Photos can be taken with the camera or uploaded, several at once. They are compressed on the phone (longest side 1600 pixels, about 300 KB or less) and keep their original proportions. The gallery shows them newest first in a compact layout. In the prototype, the four sample sites come with eight or nine captioned, dated sample photos each, showing the stages of the work, which cannot be deleted. A small link below them opens the photo credits.
 - **FR-4.6** Tapping a photo opens it full screen, with zoom (pinch, double tap or buttons), swipe or arrows to move between photos, download, share and delete (with confirmation). The phone's Back button closes the photo.
@@ -433,6 +433,8 @@ It also includes the owner (Shijesh, the signed-in user), three partners, four c
 | 69 | Sites list: compact cards without the picture; completion and budget used side by side |
 | 70 | Plain soft mint page background (#EAF5EE) on every screen except login and the opening screen |
 | 71 | All cards made more compact: smaller padding, rows, icons and gaps on every screen |
+| 72 | Forms open without any field selected; the keyboard appears only when a field is tapped (replaces change 59) |
+| 73 | Site Details: compact card with a small status icon beside the site title instead of the picture band |
 
 ## 10. For the development phase
 

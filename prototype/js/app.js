@@ -117,21 +117,6 @@
   // site status: label and colour class (green completed, yellow on going, red stopped)
   const siteState = (p) => (p.status === 'completed' ? ['Completed', 'done'] : p.status === 'stopped' ? ['Stopped', 'stop'] : ['On Going', 'act']);
   const siteIcon = (p, size) => `<span class="hs-ic st-${siteState(p)[1]}">${icon({ act: 'crane', stop: 'pause', done: 'houseCheck' }[siteState(p)[1]], size)}</span>`; // a different icon and colour for each status
-  // drawing at the top of a site's Overview: building work with a crane, a halted building behind a barrier, or a finished house
-  function siteScene(p) {
-    const st = siteState(p)[1]; const k = Math.max(0, db.projects.indexOf(p)) % 3;
-    const win = (x, y, cols, rows) => { let d = ''; for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) d += `M${x + c * 9} ${y + r * 9}h5v5h-5z`; return `<path class="w" d="${d}"/>`; };
-    const back = '<path opacity=".28" d="M0 60V42h16v-8h18v14h14V36h16v12h22V38h18v10h20V34h18v12h18v14z"/>';
-    const shell = [
-      `<path opacity=".95" d="M84 60V36h44v24z"/><path opacity=".7" d="M128 60V45h20v15z"/>${win(89, 40, 4, 2)}<path opacity=".95" d="M86 36v-6h2v6zM98 36v-6h2v6zM110 36v-6h2v6zM124 36v-6h2v6z"/>`,
-      `<path opacity=".95" d="M92 60V34h28v26z"/><path opacity=".7" d="M120 60V42h28v18zM78 60V48h14v12z"/>${win(97, 38, 2, 2)}${win(125, 46, 2, 1)}<path opacity=".95" d="M94 34v-5h2v5zM105 34v-5h2v5zM116 34v-5h2v5z"/>`,
-      `<path opacity=".95" d="M80 60V40h32v20z"/><path opacity=".7" d="M112 60V34h32v26z"/>${win(85, 44, 3, 1)}${win(117, 38, 3, 2)}<path opacity=".95" d="M82 40v-6h2v6zM95 40v-6h2v6zM108 40v-6h2v6z"/>`][k];
-    const crane = '<path fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round" d="M66 60V9M70 60V9M66 54l4-6-4-6 4-6-4-6 4-6-4-6M58 60h20M26 15h58M68 7l-36 8M68 7l14 8M36 15v9"/><path d="M32 24h8v6h-8zM78 15h7v6h-7z"/>';
-    const halt = '<path d="M54 44h38v7H54zM58 51h3v9h-3zM85 51h3v9h-3z"/><path class="w" d="M59 44h6l-5 7h-6zM71 44h6l-5 7h-6zM83 44h6l-5 7h-6z"/>';
-    const home = '<circle cx="42" cy="17" r="7" opacity=".55"/><path opacity=".75" d="M62 60V48h2v12zM63 32c6 0 9 5 9 9s-4 8-9 8-9-4-9-8 3-9 9-9zM147 60v-9h2v9zM148 39c4 0 7 4 7 7s-3 6-7 6-7-3-7-6 3-7 7-7z"/><path d="M80 60V43h54v17z" opacity=".95"/><path d="M74 44l33-17 33 17z"/><path class="w" d="M102 47h10v13h-10zM86 47h9v7h-9zM119 47h9v7h-9z"/>';
-    const front = st === 'done' ? home : st === 'stop' ? shell + halt : crane + shell;
-    return `<svg viewBox="0 0 320 60" preserveAspectRatio="xMidYMax slice" fill="#fff" aria-hidden="true">${back}<g transform="translate(160)">${back}</g><g transform="translate(62)">${front}</g></svg>`;
-  }
   const siteProgress = (p) => (p.status === 'completed' ? 100 : Math.max(0, Math.min(100, Math.round(+p.progress || 0))));
   const byP = (tb, pid) => M(`${tb}:${pid}`, () => (pid ? db[tb].filter((r) => r.pid === pid) : db[tb]));
   const inRange = (d, r) => !r || ((!r.from || d >= r.from) && (!r.to || d <= r.to));
@@ -408,18 +393,6 @@
     el.innerHTML = `<div class="sheet-bg" data-act="close-sheet"></div><div class="sheet ${cls}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="grab"></div>${title ? `<div class="sheet-h"><h2>${title}</h2><button class="icon-btn" data-act="close-sheet" aria-label="Close">${icon('x')}</button></div>` : ''}<div class="sheet-body">${html}</div></div>`;
     app.appendChild(el);
     requestAnimationFrame(() => el.classList.add('in'));
-    focusFirst(el.querySelector('form'));
-  }
-  // An add / edit form opens with its first field to fill in already selected. Dates and dropdowns that already have a value
-  // (such as the site) are passed over, so the person can start typing straight away.
-  function focusFirst(f) {
-    if (!f) return;
-    const els = [...f.elements].filter((e) => /^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName) && !['hidden', 'file'].includes(e.type) && !e.disabled && e.offsetParent);
-    const el = els.find((e) => (e.tagName === 'SELECT' ? !e.value && e.name !== 'mgrp' : e.type !== 'date')) || els[0]; if (!el) return;
-    el.focus({ preventScroll: true });
-    if (el.type === 'number' && el.value) el.select(); // a suggested amount: typing replaces it
-    else if (/^(text|textarea)$/.test(el.type)) el.setSelectionRange(el.value.length, el.value.length);
-    const sc = el.closest('.scroll'); if (sc) { const r = el.getBoundingClientRect(); const b = sc.getBoundingClientRect(); if (r.top < b.top || r.bottom > b.bottom) el.scrollIntoView({ block: 'center' }); }
   }
   function closeSheet() { const s = document.getElementById('sheet'); if (s) s.remove(); }
   let toastT;
@@ -517,7 +490,7 @@
     const s = projectStats(id);
     const body = { overview: siteOverview, gallery: siteGallery, docs: siteDocs, materials: siteMaterials, expenses: siteExpenses, funds: siteFunds, labour: siteLabour, budget: siteBudget, pnl: sitePnl }[tab] || siteOverview;
     return {
-      nav: 'sites', html: `${topbar(esc(p.name), { sub: `${esc(p.location)}${p.area ? ` · ${num(p.area)} sq ft` : ''}`, actions: `<button class="icon-btn w" data-act="site-menu" data-id="${id}" aria-label="Site options">${icon('more', 20)}</button>` })}
+      nav: 'sites', html: `${topbar(body === siteOverview ? t('Site Details') : esc(p.name), { sub: body === siteOverview ? '' : `${esc(p.location)}${p.area ? ` · ${num(p.area)} sq ft` : ''}`, actions: `<button class="icon-btn w" data-act="site-menu" data-id="${id}" aria-label="Site options">${icon('more', 20)}</button>` })}
       <div class="body">
         <div class="card qa-card">${siteQuickRow(id)}</div>
         <div class="tabs" role="tablist">${SITE_TABS.map(([k, l]) => `<button role="tab" aria-selected="${k === tab}" class="${k === tab ? 'on' : ''}" data-act="site-tab" data-v="#/site/${id}/${k}">${t(l)}${k === 'docs' && DOCS.list(id).length ? ` <span class="tab-n">${DOCS.list(id).length}</span>` : ''}</button>`).join('')}</div>
@@ -529,7 +502,7 @@
     const cl = person(p.client); const done = p.status === 'completed';
     const cell = (ic, label, v) => `<div>${icon(ic, 15)}<span><small>${t(label)}</small><b>${v}</b></span></div>`;
     const pays = byP('payments', p.id);
-    return `<div class="card so-card st-${siteState(p)[1]}"><div class="pc-art">${siteScene(p)}${sitePill(p)}</div><div class="so-top">${progRow(p)}</div>
+    return `<div class="card so-card st-${siteState(p)[1]}"><div class="so-h">${siteIcon(p, 18)}<span class="so-t"><b>${esc(p.name)}</b><small>${icon('pin', 11)} ${esc(p.location)}${p.area ? ` · ${num(p.area)} sq ft` : ''}</small></span>${sitePill(p)}</div><div class="so-top">${progRow(p)}</div>
         <div class="so-grid">${cell('calendar', 'Start Date', dFmt(p.start))}${cell('calendar', done ? 'Completed on' : 'Expected Completion', dFmt(done ? p.actualEnd : p.expectedEnd))}${cell('target', 'Budget', inr(p.budget))}${cell('rupee', 'Amount Spent', inr(s.cost))}</div></div>
       <div class="card list exp-card">${sectionHead(t('Expenses'), `<button class="link" data-go="#/new/expense?site=${p.id}">${icon('plus', 13)} ${t('Add Expense')}</button>`)}
         ${pays.slice(-5).reverse().map(expItem).join('') || empty('No expenses yet.', 'receipt')}
@@ -1900,7 +1873,7 @@
       if (list) {
         list.insertAdjacentHTML('beforeend', catField(ct, null)); const inp2 = sf['b_' + ct.id];
         const more = sf.querySelector('.bud-fs'); if (more) more.open = true;
-        inp2.closest('.field').classList.add('flash'); inp2.focus(); FORM_UPDATE.site(sf);
+        inp2.closest('.field').classList.add('flash'); inp2.scrollIntoView({ block: 'center' }); FORM_UPDATE.site(sf);
       } else render({ keepScroll: true });
       toast(`“${name}” added to budget categories`);
     },
@@ -2149,10 +2122,9 @@
     const sc2 = app.querySelector('.scroll');
     if (keepScroll && key === lastRoute) sc2.scrollTop = prevTop;
     const tabOn = app.querySelector('.tabs .on'); if (tabOn) tabOn.parentElement.scrollLeft = tabOn.offsetLeft - (tabOn.parentElement.clientWidth - tabOn.offsetWidth) / 2; // keep the open tab in view
-    const opened = key !== lastRoute; lastRoute = key; const form = app.querySelector('form[data-form]'); let back = false;
-    if (form && (r.name === 'new' || r.name === 'edit')) { back = restoreDraft(form, key); if (!back && FORM_UPDATE[form.dataset.form]) FORM_UPDATE[form.dataset.form](form); }
+    lastRoute = key; const form = app.querySelector('form[data-form]');
+    if (form && (r.name === 'new' || r.name === 'edit')) { const back = restoreDraft(form, key); if (!back && FORM_UPDATE[form.dataset.form]) FORM_UPDATE[form.dataset.form](form); }
     if (r.name === 'attendance' || r.name === 'wages') wagesSummary();
-    if (form && opened && !back) focusFirst(form);
     document.querySelectorAll('.side [data-go]').forEach((a) => a.classList.toggle('on', a.dataset.go === '#/' + r.parts.join('/')));
   }
   window.addEventListener('hashchange', () => {
