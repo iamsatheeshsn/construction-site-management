@@ -6,7 +6,7 @@ Construction Site Management and Financial Tracking (Progressive Web App)
 |---|---|
 | Product | ConstructFlow – construction site management and financial tracking |
 | Document | Software requirements and functional specification |
-| Version | 2.33 – covers the working prototype including Changes 1–73, and login, security, records, sync, photos, documents, alerts and backups of the production app |
+| Version | 2.34 – covers the working prototype including Changes 1–73, and login, security, records, sync, photos, documents, alerts and backups of the production app |
 | Date | 25 December 2026 |
 | Live prototype | https://construction-site-management-two.vercel.app |
 | Source code | https://github.com/iamsatheeshsn/construction-site-management |
@@ -465,7 +465,7 @@ These rules apply to the production app and were built in step 2 of the build pl
 - **SEC-9** Changing the PIN logs out all other devices. After a phone is lost, the PIN should be changed as well. Logging out removes the records kept on that device.
 - **SEC-10** The menu (☰) button on Home is shown again and opens the Menu screen, which includes Settings. This replaces the hidden menu in FR-1.2.
 - **SEC-11** In every form, an error message is shown under the field it is about, and that field is marked in red. All empty required fields are marked at once. The page stays where it is unless the field cannot be seen, and the message goes away when the field is changed.
-- **SEC-12** The first PIN is temporary. The app asks for the owner's own PIN at the first login, and nothing opens before it is chosen. The owner's own PIN must be different from the temporary one.
+- **SEC-12** The first PIN is temporary: the last 4 digits of the phone number. It should be replaced at once, because anyone who knows the number could do it first. The app asks for the owner's own PIN at the first login, and nothing opens before it is chosen. The owner's own PIN must be different from the temporary one.
 - **SEC-13** The PIN is kept as a readable number in the users table of the database, as the owner decided on 25 December 2026. Whoever can open the database can read the PIN and log in, so the database and its copies must stay private. Backups made by the app do not contain the PIN.
 
 ### 10.2 Records and sync (production app)

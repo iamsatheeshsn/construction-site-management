@@ -12,11 +12,11 @@ Then `npm run dev` starts the app and `npm test` runs the tests. The tests empty
 
 ## Login
 
-Create the owner once. The command shows a temporary PIN; the app asks for a new one at the first login and opens nothing before that:
+Create the owner once. The temporary PIN is the last 4 digits of the phone number; the app asks for a new one at the first login and opens nothing before that:
 
     npm run owner -- create "Full name" 9447100000
 
-`npm run owner -- pin 9447100000` sets a new temporary PIN and logs out all devices. `npm run owner -- link 9447100000` prints a link to choose one instead.
+`npm run owner -- pin 9447100000` sets the temporary PIN again and logs out all devices. `npm run owner -- link 9447100000` prints a link to choose one instead. Whoever knows the phone number also knows the temporary PIN, so log in and replace it at once.
 
 The PIN is kept as a plain number in the `users` table (`pin`, and `pinTemporary` = 1 until it is replaced), by the owner's decision. Whoever can read the database can log in, so keep it and its copies private. Backups made by the app leave the PIN out.
 While developing, "Forgot PIN?" prints its link in the terminal instead of sending it.

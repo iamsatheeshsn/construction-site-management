@@ -11,7 +11,7 @@ Version 1.0 – 25 December 2026. For step 6 of the build plan: one real site, o
 | **Choose the hosting** (section 2) | You | The accounts are open and paid for in your name |
 | **Put the app online**, with the database, private file storage and daily backup in a separate place | Developer, after your go-ahead | The app opens on your phone with a secure (https) address |
 | **Test a backup and restore** on that hosting | Developer | Records and totals of the restored copy are the same |
-| **Create your login** | Developer gives you a temporary PIN, you choose your own at the first login | You can log in on the phone and the laptop |
+| **Create your login** | Developer creates it. You log in with the last 4 digits of your phone number and choose your own PIN at once | You can log in on the phone and the laptop |
 | **Choose the site** (section 3) and collect its figures | You | The list in section 3 is complete |
 
 ## 2. The hosting choice

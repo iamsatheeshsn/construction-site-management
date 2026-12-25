@@ -12,7 +12,7 @@ import { db } from "@/lib/db";
 import { rules } from "@/lib/rules";
 
 const [action, ...rest] = process.argv.slice(2);
-const show = (phone: string, pin: string) => console.log(`Phone number: ${phone}\nTemporary PIN: ${pin}\nLog in with it. The app then asks for a new PIN.`);
+const show = (phone: string, pin: string) => console.log(`Phone number: ${phone}\nTemporary PIN: ${pin} (the last 4 digits of the phone number)\nLog in with it now. The app then asks for a new PIN.`);
 try {
   if (action === "create" && rest.length === 2) {
     const [name, number] = rest; const phone = rules.loginPhone(number);

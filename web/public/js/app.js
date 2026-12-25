@@ -432,6 +432,7 @@
       await loggedIn(r);
     },
     async first(f) {
+      if (f.next.value === firstLogin.pin) return { next: 'Choose another PIN than the temporary one.' };
       const e = newPin(f.next, f.again, loginPhone(firstLogin.phone)); if (e) return e;
       const r = await A.login(firstLogin.phone, firstLogin.pin, f.next.value);
       if (!r.ok) { if (r.status !== 401) return { [r.field === 'next' || r.offline ? 'next' : 'again']: r.error }; authShow('login', r.error); return; } // the temporary PIN was replaced meanwhile

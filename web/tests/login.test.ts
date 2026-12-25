@@ -123,11 +123,12 @@ describe("temporary PIN", () => {
     await client.user.updateMany({ data: { pinTemporary: true } }); expect((await send("me", undefined, { cookie })).status).toBe(401);
     await client.user.updateMany({ data: { pin: null } }); for (const pin of ["", "null", "0000"]) expect([400, 401]).toContain((await first("6028", pin)).status);
   });
-  it("can also be typed into the table by hand, and new ones are never easy to guess", async () => {
+  it("can also be typed into the table by hand, and is otherwise the end of the phone number, which the owner cannot keep", async () => {
     await client.$executeRaw`DELETE FROM users`; await client.$executeRaw`INSERT INTO users (id, name, phone, pin, updatedAt) VALUES ('u9', 'By hand', ${PHONE}, '0417', NOW())`;
     expect(await (await first(undefined, "0417")).json()).toEqual({ temporary: true });
-    const { temporaryPin } = await import("@/lib/auth/pin"); const { rules } = await import("@/lib/rules");
-    for (let i = 0; i < 500; i++) expect(rules.pinProblem(temporaryPin(PHONE), PHONE)).toBe("");
+    const { temporaryPin } = await import("@/lib/auth/pin"); expect(temporaryPin(PHONE)).toBe("3456");
+    await client.user.updateMany({ data: { pin: "3456" } }); expect(await (await first("3456", "3456")).json()).toEqual({ error: "Choose another PIN than the temporary one.", field: "next" });
+    expect((await first("6028", "3456")).status).toBe(200);
   });
 });
 

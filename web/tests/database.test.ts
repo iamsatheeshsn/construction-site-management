@@ -57,7 +57,7 @@ describe("records kept in MySQL", () => {
     const kept = new Map<string, Uint8Array>();
     expect(await loadSamplePhotos(client, async (k, data) => { kept.set(k, data); })).toBe(33); expect(kept.size).toBe(66);
     for (const f of await client.storedFile.findMany()) { const data = kept.get(`${f.storageKey}/0`)!; expect([data.length, data[0], f.width! > 200, f.height! > 200]).toEqual([f.size, 0xff, true, true]); }
-    const owner = await sampleOwner(client); expect([owner.name, owner.phone, owner.pinTemporary]).toEqual(["Shijesh", "9447021583", true]); expect(owner.pin).toMatch(/^\d{4}$/);
+    const owner = await sampleOwner(client); expect([owner.name, owner.phone, owner.pinTemporary]).toEqual(["Shijesh", "9447021583", true]); expect(owner.pin).toBe("1583");
     expect((await sampleOwner(client)).id).toBe(owner.id); // never a second owner
   });
 });
