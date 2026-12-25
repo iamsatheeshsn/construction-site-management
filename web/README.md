@@ -6,17 +6,20 @@ The confirmed prototype stays in `../prototype` and is not changed. This folder 
 - `src/` – the server (Next.js). `prisma/` – the MySQL tables.
 - `tests/` – the rules by hand-worked examples, against the prototype, and through MySQL.
 
-First time: copy `.env.example` to `.env`, fill in `AUTH_SECRET`, then run `npm install` and `npm run db:migrate`. The app starts empty; `npm run db:sample` fills an empty development database with the prototype's sample data and gallery photos (`scripts/sample/`), and creates the sample owner if there is no owner yet.
+First time: copy `.env.example` to `.env`, then run `npm install` and `npm run db:migrate`. The app starts empty; `npm run db:sample` fills an empty development database with the prototype's sample data and gallery photos (`scripts/sample/`), and creates the sample owner if there is no owner yet.
 
 Then `npm run dev` starts the app and `npm test` runs the tests. The tests empty and refill their own databases, whose names end in `_test`.
 
 ## Login
 
-Create the owner once, then open the printed link to choose the PIN:
+Create the owner once. The command shows a temporary PIN; the app asks for a new one at the first login and opens nothing before that:
 
     npm run owner -- create "Full name" 9447100000
 
-If a link cannot be sent, `npm run owner -- link 9447100000` prints one for a new PIN. While developing, "Forgot PIN?" prints its link in the terminal instead of sending it.
+`npm run owner -- pin 9447100000` sets a new temporary PIN and logs out all devices. `npm run owner -- link 9447100000` prints a link to choose one instead.
+
+The PIN is kept as a plain number in the `users` table (`pin`, and `pinTemporary` = 1 until it is replaced), by the owner's decision. Whoever can read the database can log in, so keep it and its copies private. Backups made by the app leave the PIN out.
+While developing, "Forgot PIN?" prints its link in the terminal instead of sending it.
 
 - `src/lib/api.ts` – every route is made with `ownerRoute` (login needed) or `publicRoute`. A test fails if a new route has no login.
 - `public/js/auth.js` – the PIN and fingerprint lock on the device.
@@ -51,4 +54,4 @@ To restore, use a new database name. The records in use are never touched:
 
     npm run backup -- restore latest --into constructflow_restored --files storage-restored
 
-Instead of `latest`, give a name from the list or the path of a downloaded file. Then set `DATABASE_URL` to the new database and `FILES_DIR` to the new folder (or copy the files to the bucket), restart, and make a PIN link with `npm run owner -- link <phone number>`. `AUTH_SECRET` is not in a backup; a new one is fine, because the PIN is chosen again.
+Instead of `latest`, give a name from the list or the path of a downloaded file. Then set `DATABASE_URL` to the new database and `FILES_DIR` to the new folder (or copy the files to the bucket), restart, and set a temporary PIN with `npm run owner -- pin <phone number>`, because PINs are not in a backup.

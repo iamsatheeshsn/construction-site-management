@@ -40,7 +40,7 @@ beforeAll(async () => {
   vi.stubEnv("DATABASE_URL", t.url); vi.stubEnv("AUTH_SECRET", "x".repeat(40));
   ({ POST } = await import("@/app/api/sync/route"));
   const { startSession, sessionCookie } = await import("@/lib/auth/session");
-  await client.user.create({ data: { id: "u1", name: "Asha Test", phone: "9000000001" } });
+  await client.user.create({ data: { id: "u1", name: "Asha Test", phone: "9000000001", pinTemporary: false } });
   cookie = sessionCookie(await startSession("u1", new Request("http://localhost:3000/"))).split(";")[0];
 });
 afterAll(async () => { await client.$disconnect(); await (await import("@/lib/db")).db().$disconnect(); });

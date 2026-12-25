@@ -101,6 +101,8 @@
     'We will send you a link to choose a new PIN.': 'പുതിയ PIN തിരഞ്ഞെടുക്കാനുള്ള ലിങ്ക് അയയ്ക്കും.',
     'Link sent': 'ലിങ്ക് അയച്ചു',
     'If this number has an account, a link is on its way. It works once, for 30 minutes.': 'ഈ നമ്പറിൽ അക്കൗണ്ട് ഉണ്ടെങ്കിൽ ലിങ്ക് ഉടൻ ലഭിക്കും. 30 മിനിറ്റിനുള്ളിൽ ഒരു തവണ മാത്രം ഉപയോഗിക്കാം.',
+    'Choose your own PIN': 'സ്വന്തം PIN തിരഞ്ഞെടുക്കുക', 'You logged in with a temporary PIN. Choose your own 4 digits to go on.': 'താൽക്കാലിക PIN ഉപയോഗിച്ചാണ് ലോഗിൻ ചെയ്തത്. തുടരാൻ സ്വന്തമായി 4 അക്കങ്ങൾ തിരഞ്ഞെടുക്കുക.',
+    'Save PIN and log in': 'PIN സേവ് ചെയ്ത് ലോഗിൻ ചെയ്യുക', 'Choose another PIN than the temporary one.': 'താൽക്കാലിക PIN അല്ലാത്ത മറ്റൊന്ന് തിരഞ്ഞെടുക്കുക.',
     'Choose a new PIN': 'പുതിയ PIN തിരഞ്ഞെടുക്കുക',
     '4 digits. You will use it to log in and to open the app.': '4 അക്കങ്ങൾ. ലോഗിൻ ചെയ്യാനും ആപ്പ് തുറക്കാനും ഇത് ഉപയോഗിക്കാം.',
     'PIN saved. Log in with it.': 'PIN സേവ് ചെയ്തു. അതുപയോഗിച്ച് ലോഗിൻ ചെയ്യുക.',

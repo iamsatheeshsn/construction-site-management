@@ -30,7 +30,7 @@ describe.each(["folder", "s3"])("files kept in: %s", (kind) => {
     if (kind === "s3") for (const [k, v] of Object.entries({ S3_ENDPOINT: `http://127.0.0.1:${(s3.address() as any).port}`, S3_BUCKET: "private", S3_REGION: "ap-south-1", S3_ACCESS_KEY_ID: "id", S3_SECRET_ACCESS_KEY: "secret" })) vi.stubEnv(k, v);
     files = await import("@/app/api/files/[id]/route"); sync = await import("@/app/api/sync/route");
     const { startSession, sessionCookie } = await import("@/lib/auth/session");
-    await client.user.create({ data: { id: "u1", name: "Asha Test", phone: "9000000001" } }); cookie = sessionCookie(await startSession("u1", new Request("http://localhost:3000/"))).split(";")[0];
+    await client.user.create({ data: { id: "u1", name: "Asha Test", phone: "9000000001", pinTemporary: false } }); cookie = sessionCookie(await startSession("u1", new Request("http://localhost:3000/"))).split(";")[0];
     await send([{ tb: "people", id: "C1", op: "set", add: true, data: { name: "Client", role: "Client" } }, { tb: "projects", id: "S1", op: "set", add: true, data: { name: "Villa", location: "Kollam", client: "C1", start: today, status: "active", progress: 0, budget: 1000 } }]);
   });
   afterAll(async () => { await client.$disconnect(); await (await import("@/lib/db")).db().$disconnect(); delete (globalThis as any).cfDb; await new Promise((ok) => s3.close(ok)); rmSync(dir, { recursive: true, force: true }); vi.unstubAllEnvs(); });

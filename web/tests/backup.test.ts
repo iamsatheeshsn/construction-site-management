@@ -24,7 +24,7 @@ beforeAll(async () => {
   delete (globalThis as any).cfDb; await loadSample(a);
   B = await import("@/lib/backup"); ST = await import("@/lib/storage");
   const { startSession, sessionCookie } = await import("@/lib/auth/session");
-  await a.user.create({ data: { id: "u1", name: "ആശ Test", phone: "9000000001", pinHash: "secret-pin-hash" } }); cookie = sessionCookie(await startSession("u1", new Request("http://localhost:3000/"))).split(";")[0];
+  await a.user.create({ data: { id: "u1", name: "ആശ Test", phone: "9000000001", pin: "7391", pinTemporary: false } }); cookie = sessionCookie(await startSession("u1", new Request("http://localhost:3000/"))).split(";")[0];
   await a.syncState.create({ data: { id: 1, rev: 7, book: "book-a" } });
   // figures the sample does not have: paise, an opening figure with no supplier, a deleted entry, earlier values in the log, a file
   await a.storedFile.create({ data: { id: "F1", kind: "document", siteId: "P1", docType: "contract", name: "കരാർ.pdf", mime: "application/pdf", size: PDF.length, date: new Date("2026-12-01"), storageKey: "files/F1" } });
@@ -58,11 +58,11 @@ describe("backups", () => {
     const made = await B.makeBackup({ now: NOW }); if (!made.ok) throw new Error("busy"); const { entry } = made;
     expect(entry).toMatchObject({ day: "2026-12-25", files: 1, filesLeft: 0, filesLost: 0 }); expect(entry.name).toBe("constructflow-2026-12-25-113000.json.gz");
     const data = (await B.readBackup(entry.name))!; const to = ST.storage({ FILES_DIR: path.join(dir, "restored") } as any);
-    const { rows } = await B.unpack(data); expect(JSON.stringify(rows)).not.toContain("secret-pin-hash");
+    const { rows } = await B.unpack(data); expect(rows.User).toHaveLength(1); expect(rows.User[0]).not.toHaveProperty("pin");
     const r = await B.restore(b, data, { from: ST.backupStorage(), to, sha256: entry.sha256 }); expect(r.files).toEqual({ done: 1, left: 0, lost: 0 });
     expect(Buffer.concat([(await to.get("files/F1/0"))!, (await to.get("files/F1/1"))!]).equals(PDF)).toBe(true);
     for (const n of B.BACKED_UP) {
-      const m = n[0].toLowerCase() + n.slice(1); const all = async (c: any) => (await c[m].findMany()).map((x: any) => JSON.stringify({ ...x, pinHash: null, ...(n === "SyncState" ? { book: "" } : {}) })).sort();
+      const m = n[0].toLowerCase() + n.slice(1); const all = async (c: any) => (await c[m].findMany()).map((x: any) => JSON.stringify({ ...x, pin: null, ...(n === "SyncState" ? { book: "" } : {}) })).sort();
       const [was, is] = [await all(a), await all(b)]; expect(is, n).toEqual(was); if (n !== "SyncChange") expect(was.length, n).toBeGreaterThan(0);
     }
     expect((await b.syncState.findFirst()).book).not.toBe("book-a"); expect(await siteTotals(b)).toEqual(await siteTotals(a));

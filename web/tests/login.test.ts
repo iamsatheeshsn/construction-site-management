@@ -11,7 +11,6 @@ vi.mock("@/lib/messages", () => ({ messagesReady: () => true, sendResetLink: asy
 
 const PHONE = "9447123456"; const PIN = "2749";
 let client: Awaited<ReturnType<typeof freshTestDb>>["client"];
-let pinHash = "";
 type Handler = (request: Request) => Promise<Response>;
 const route = async (name: string) => (await import(`../src/app/api/auth/${name}/route.ts`)) as Record<string, Handler>;
 
@@ -28,13 +27,12 @@ const signIn = async () => { const r = await login(); expect(r.status).toBe(200)
 
 beforeAll(async () => {
   const t = await freshTestDb("constructflow_login_test"); client = t.client;
-  process.env.DATABASE_URL = t.url; process.env.APP_URL = "https://app.test"; process.env.AUTH_SECRET = "test-key-".repeat(5);
-  pinHash = await (await import("@/lib/auth/pin")).hashPin(PIN, { N: 1024, r: 8, p: 1 });
+  process.env.DATABASE_URL = t.url; process.env.APP_URL = "https://app.test";
 });
 beforeEach(async () => {
   mail.links.length = 0;
   await client.pinReset.deleteMany(); await client.session.deleteMany(); await client.loginAttempt.deleteMany(); await client.user.deleteMany();
-  await client.user.create({ data: { id: "u1", name: "Owner", phone: PHONE, pinHash } });
+  await client.user.create({ data: { id: "u1", name: "Owner", phone: PHONE, pin: PIN, pinTemporary: false } });
 });
 afterAll(async () => { await client.$disconnect(); await (await import("@/lib/db")).db().$disconnect(); });
 
@@ -61,12 +59,12 @@ describe("every address of the server", () => {
 });
 
 describe("login", () => {
-  it("works with the right PIN, however the number is typed, and keeps no usable key in the database", async () => {
+  it("works with the right PIN, however the number is typed, and keeps no usable device key in the database", async () => {
     const r = await login(); const set = r.headers.get("set-cookie")!;
     for (const part of ["HttpOnly", "Secure", "SameSite=Lax", "Path=/"]) expect(set).toContain(part);
     expect(await (await send("me", undefined, { cookie: cookieOf(r) })).json()).toEqual({ name: "Owner", phone: PHONE });
     const saved = JSON.stringify([await client.session.findMany(), await client.user.findMany()]);
-    expect(saved).not.toContain(cookieOf(r).split("=")[1]); expect(saved).toContain("scrypt$");
+    expect(saved).not.toContain(cookieOf(r).split("=")[1]);
     for (const phone of ["+91 94471 23456", "0 9447 123456", "94471-23456"]) expect((await send("login", { phone, pin: PIN })).status, phone).toBe(200);
   });
   it("gives the same answer for a wrong PIN and an unknown number", async () => {
@@ -102,6 +100,34 @@ describe("login", () => {
     expect((await login(PIN, { headers: { "content-type": "text/plain" } })).status).toBe(403);
     expect((await send("login", {}, { raw: "{" })).status).toBe(400);
     expect((await send("login", { phone: { gt: "" }, pin: { gt: "" } })).status).toBe(400);
+  });
+});
+
+describe("temporary PIN", () => {
+  const first = async (next?: string, pin = PIN) => send("login", { phone: PHONE, pin, next });
+  beforeEach(() => client.user.updateMany({ data: { pinTemporary: true } }));
+  it("opens nothing until the owner has chosen another PIN", async () => {
+    const r = await first(); expect([r.status, await r.json(), r.headers.get("set-cookie")]).toEqual([200, { temporary: true }, null]);
+    expect(await client.session.count()).toBe(0);
+    for (const bad of [PIN, "1234", "12", "9447"]) { const x = await first(bad); expect([x.status, (await x.json()).field], bad).toEqual([400, "next"]); }
+    expect((await first("6028", "0000")).status).toBe(401); expect(await client.session.count()).toBe(0);
+    const ok = await first("6028"); expect(ok.status).toBe(200); expect((await send("me", undefined, { cookie: cookieOf(ok) })).status).toBe(200);
+    expect(await client.user.findFirst({ select: { pin: true, pinTemporary: true } })).toEqual({ pin: "6028", pinTemporary: false }); // readable in the table, as the owner wants
+    expect([(await login()).status, (await login("6028")).status]).toEqual([401, 200]);
+  });
+  it("is replaced only once, even when two devices try at the same moment", async () => {
+    const both = await Promise.all([first("6028"), first("8306")]); expect(both.map((r) => r.status).sort()).toEqual([200, 401]);
+  });
+  it("ends a login that is still open, and an account without a PIN cannot log in", async () => {
+    await client.user.updateMany({ data: { pinTemporary: false } }); const cookie = await signIn();
+    await client.user.updateMany({ data: { pinTemporary: true } }); expect((await send("me", undefined, { cookie })).status).toBe(401);
+    await client.user.updateMany({ data: { pin: null } }); for (const pin of ["", "null", "0000"]) expect([400, 401]).toContain((await first("6028", pin)).status);
+  });
+  it("can also be typed into the table by hand, and new ones are never easy to guess", async () => {
+    await client.$executeRaw`DELETE FROM users`; await client.$executeRaw`INSERT INTO users (id, name, phone, pin, updatedAt) VALUES ('u9', 'By hand', ${PHONE}, '0417', NOW())`;
+    expect(await (await first(undefined, "0417")).json()).toEqual({ temporary: true });
+    const { temporaryPin } = await import("@/lib/auth/pin"); const { rules } = await import("@/lib/rules");
+    for (let i = 0; i < 500; i++) expect(rules.pinProblem(temporaryPin(PHONE), PHONE)).toBe("");
   });
 });
 

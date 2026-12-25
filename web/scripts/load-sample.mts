@@ -14,7 +14,7 @@ try {
   const photos = await loadSamplePhotos(client, storage().put);
   const owner = await sampleOwner(client);
   await client.syncState.updateMany({ data: { book: randomUUID() } }); // a device that already used this database fetches everything again
-  console.log(`Sample data loaded, with ${photos} photos. Log in as ${owner.name}, ${owner.phone}.\nTo choose the PIN: npm run owner -- link ${owner.phone}`);
+  console.log(`Sample data loaded, with ${photos} photos. Log in as ${owner.name}, ${owner.phone}.${owner.pinTemporary && owner.pin ? `\nTemporary PIN: ${owner.pin}. The app then asks for a new one.` : ""}`);
 } catch (error) {
   console.error((error as Error).message); process.exitCode = 1;
 } finally {

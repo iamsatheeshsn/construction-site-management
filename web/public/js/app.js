@@ -342,7 +342,7 @@
   }
   // ---------- login, PIN and fingerprint ----------
   const A = window.AUTH; const LOCK_AFTER = 5 * 60 * 1000; // locks after 5 minutes in the background
-  let pin = ''; let pinBusy = false; let canBio = false; let resetToken = '';
+  let pin = ''; let pinBusy = false; let canBio = false; let resetToken = ''; let firstLogin = null; // firstLogin: the number and temporary PIN, until the owner's own PIN is chosen
   let authStep = ''; let authMsg = ''; let authNew = false; // authNew: just logged in, so the fingerprint is offered next
   const unlocked = () => !!sessionStorage.getItem('cf-unlocked');
   const firstName = () => ((A.account() || {}).name || '').split(' ')[0];
@@ -367,6 +367,7 @@
     : k === 'del' ? `<button class="key ghost" data-act="pin-del" aria-label="${t('Delete digit')}">${icon('back', 22)}</button>` : `<button class="key" data-act="pin" data-d="${k}">${k}</button>`)).join('')}</div>${linkBtn('forgot', 'Forgot PIN?')}`, 'lg-pin');
       case 'bio': return authPage(t('Unlock with fingerprint?'), t('Open the app with your fingerprint or face instead of the PIN. The PIN always works too.'), `<span class="lg-badge">${icon('finger', 44)}</span>
         <button class="btn primary block" data-act="bio-yes">${t('Turn on')}</button><button class="link-btn" data-act="bio-no">${t('Not now')}</button>`);
+      case 'first': return authPage(t('Choose your own PIN'), t('You logged in with a temporary PIN. Choose your own 4 digits to go on.'), authForm('first', pinField('next', 'New PIN') + pinField('again', 'New PIN again'), 'Save PIN and log in', linkBtn('login', 'Back to login')));
       case 'forgot': return authPage(t('Forgot PIN'), t('We will send you a link to choose a new PIN.'), authForm('forgot', phoneField(a.phone), 'Send link', linkBtn('', 'Back to login')));
       case 'sent': return authPage(t('Link sent'), t('If this number has an account, a link is on its way. It works once, for 30 minutes.'), `<span class="lg-badge">${icon('check', 40)}</span>${linkBtn('', 'Back to login')}`);
       default: return authPage(t('Welcome'), t('Log in with your phone number and PIN'), authForm('login', phoneField(a.phone) + pinField('pin', 'PIN', 'current-password'), 'Log in', linkBtn('forgot', 'Forgot PIN?')));
@@ -417,14 +418,24 @@
   });
   const { loginPhone, pinProblem } = window.CF_RULES; const PHONE10 = 'Enter a 10-digit mobile number.';
   const newPin = (next, again, phone) => { const bad = pinProblem(next.value, phone); return bad ? { [next.name]: bad } : next.value !== again.value ? { [again.name]: 'The two PINs are not the same.' } : null; };
+  async function loggedIn(r) {
+    if (r.other) await emptyDevice(); // another person's records never stay on the device
+    fails = 0; doSync(); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // asks the browser not to clear the records when space is low
+    if (canBio) { authNew = true; authShow(''); } else unlock();
+  }
   // each returns the messages for the fields, or nothing when it worked
   const AUTH_SUBMIT = {
     async login(f) {
       const e = {}; if (!loginPhone(f.phone.value)) e.phone = PHONE10; if (!/^\d{4}$/.test(f.pin.value)) e.pin = 'Enter 4 digits.'; if (Object.keys(e).length) return e;
       const r = await A.login(f.phone.value, f.pin.value); if (!r.ok) { if (r.field === 'pin' && r.status === 401) { f.pin.value = ''; pinBoxes(f.pin); } return { [r.field || 'pin']: r.error }; }
-      if (r.other) await emptyDevice(); // another person's records never stay on the device
-      fails = 0; doSync(); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // asks the browser not to clear the records when space is low
-      if (canBio) { authNew = true; authShow(''); } else unlock();
+      if (r.temporary) { firstLogin = { phone: f.phone.value, pin: f.pin.value }; authShow('first'); return; }
+      await loggedIn(r);
+    },
+    async first(f) {
+      const e = newPin(f.next, f.again, loginPhone(firstLogin.phone)); if (e) return e;
+      const r = await A.login(firstLogin.phone, firstLogin.pin, f.next.value);
+      if (!r.ok) { if (r.status !== 401) return { [r.field === 'next' || r.offline ? 'next' : 'again']: r.error }; authShow('login', r.error); return; } // the temporary PIN was replaced meanwhile
+      firstLogin = null; await loggedIn(r);
     },
     async forgot(f) {
       if (!loginPhone(f.phone.value)) return { phone: PHONE10 };

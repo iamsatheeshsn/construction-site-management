@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { makeClient } from "./make-client";
+import { temporaryPin } from "./auth/pin";
 import { rules } from "./rules";
 
 const load = createRequire(path.join(process.cwd(), "package.json"));
@@ -55,8 +56,10 @@ export async function loadSamplePhotos(client: ReturnType<typeof makeClient>, pu
   return rows.length;
 }
 
-// The prototype's owner, so there is someone who can log in. The PIN is chosen with a link, as for a real account.
+// The prototype's owner, so there is someone who can log in, with a temporary PIN as for a real account.
 export async function sampleOwner(client: ReturnType<typeof makeClient>) {
   const owner = await client.user.findFirst({ where: { role: "owner", deletedAt: null } });
-  return owner ?? client.user.create({ data: { id: randomUUID(), name: SEED.people[0].name, phone: rules.loginPhone(SEED.people[0].phone)! } });
+  if (owner) return owner;
+  const phone = rules.loginPhone(SEED.people[0].phone)!;
+  return client.user.create({ data: { id: randomUUID(), name: SEED.people[0].name, phone, pin: temporaryPin(phone), pinTemporary: true } });
 }

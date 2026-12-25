@@ -9,7 +9,6 @@ vi.mock("@/lib/messages", () => ({ messagesReady: () => true, sendResetLink: asy
 
 const PHONE = "9447123456"; const PIN = "2749";
 let client: Awaited<ReturnType<typeof freshTestDb>>["client"];
-let pinHash = "";
 type Handler = (request: Request) => Promise<Response>;
 const route = async (name: string) => (await import(`../src/app/api/auth/${name}/route.ts`)) as Record<string, Handler>;
 
@@ -26,13 +25,12 @@ const signIn = async () => { const r = await login(); expect(r.status).toBe(200)
 
 beforeAll(async () => {
   const t = await freshTestDb("constructflow_pin_test"); client = t.client;
-  process.env.DATABASE_URL = t.url; process.env.APP_URL = "https://app.test"; process.env.AUTH_SECRET = "test-key-".repeat(5);
-  pinHash = await (await import("@/lib/auth/pin")).hashPin(PIN, { N: 1024, r: 8, p: 1 });
+  process.env.DATABASE_URL = t.url; process.env.APP_URL = "https://app.test";
 });
 beforeEach(async () => {
   mail.links.length = 0;
   await client.pinReset.deleteMany(); await client.session.deleteMany(); await client.loginAttempt.deleteMany(); await client.user.deleteMany();
-  await client.user.create({ data: { id: "u1", name: "Owner", phone: PHONE, pinHash } });
+  await client.user.create({ data: { id: "u1", name: "Owner", phone: PHONE, pin: PIN, pinTemporary: false } });
 });
 afterAll(async () => { await client.$disconnect(); await (await import("@/lib/db")).db().$disconnect(); });
 

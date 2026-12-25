@@ -38,7 +38,7 @@ async function pack(tx: Tx, at: number) {
   const lines: string[] = []; const counts: Record<string, number> = {};
   for (const name of BACKED_UP) {
     const rows: Row[] = await model(tx, name).findMany(); counts[name] = rows.length;
-    for (const { pinHash: _pin, ...row } of rows) lines.push(JSON.stringify([name, Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null))]));
+    for (const { pin: _pin, ...row } of rows) lines.push(JSON.stringify([name, Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null))]));
   }
   const state = await tx.syncState.findUnique({ where: { id: 1 } });
   const head: Head = { app: "constructflow", version: 1, at, rev: state?.rev ?? 0, counts, totals: await siteTotals(tx) };

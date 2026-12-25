@@ -40,7 +40,7 @@ try {
     const folder = path.resolve(option("--files") || `restored/${name}`); const client = makeClient(url.href);
     try {
       const r = await restore(client, b.data, { from: backupStorage(), to: storage({ NODE_ENV: "production", FILES_DIR: folder }), sha256: b.sha256 });
-      console.log(`Restored ${b.name} (${when(r.head.at)}) into ${name}.\nRecords and totals are the same as in the backup: ${r.head.totals.length} sites, ${r.head.counts.Payment} payments.\n${r.files.done} photos and documents are in ${folder}${r.files.lost ? `; ${r.files.lost} are MISSING from the backup` : ""}.\nTo use it: set DATABASE_URL to ${name}, put the files in the file storage, and make a PIN link with: npm run owner -- link <phone number>`);
+      console.log(`Restored ${b.name} (${when(r.head.at)}) into ${name}.\nRecords and totals are the same as in the backup: ${r.head.totals.length} sites, ${r.head.counts.Payment} payments.\n${r.files.done} photos and documents are in ${folder}${r.files.lost ? `; ${r.files.lost} are MISSING from the backup` : ""}.\nTo use it: set DATABASE_URL to ${name}, put the files in the file storage, and make a PIN link with: npm run owner -- pin <phone number>`);
     } finally { await client.$disconnect(); }
   } else throw new Error("Use: npm run backup [-- list | check | restore <name|latest|file> --into <new database>]");
 } catch (error) {

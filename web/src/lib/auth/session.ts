@@ -39,7 +39,7 @@ export async function readSession(request: Request) {
   if (!token) return { ok: false as const, erase: false };
   const session = await db().session.findUnique({ where: { tokenHash: hashToken(token) }, include: { user: true } });
   const now = new Date();
-  if (!session || session.endedAt || session.expiresAt <= now || session.user.deletedAt) return { ok: false as const, erase: session?.erase ?? false };
+  if (!session || session.endedAt || session.expiresAt <= now || session.user.deletedAt || session.user.pinTemporary) return { ok: false as const, erase: session?.erase ?? false };
 
   const renew = now.getTime() - session.lastSeenAt.getTime() > DAY;
   if (renew) await db().session.updateMany({ where: { id: session.id, endedAt: null }, data: { lastSeenAt: now, expiresAt: new Date(now.getTime() + SESSION_DAYS * DAY) } });

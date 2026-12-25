@@ -52,15 +52,16 @@ enum FileKind {
 }
 
 model User {
-  id        String    @id @db.VarChar(40)
-  name      String    @db.VarChar(120)
-  phone     String    @unique @db.VarChar(15) // 10 digits, used to log in
-  email     String?   @unique @db.VarChar(190)
-  pinHash   String?   @db.VarChar(255)
-  role      UserRole  @default(owner)
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-  deletedAt DateTime?
+  id           String    @id @db.VarChar(40)
+  name         String    @db.VarChar(120)
+  phone        String    @unique @db.VarChar(15) // 10 digits, used to log in
+  email        String?   @unique @db.VarChar(190)
+  pin          String?   @db.VarChar(4) // plain, by the owner's decision
+  pinTemporary Boolean   @default(true) // must be replaced at the next login; until then nothing opens
+  role         UserRole  @default(owner)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
 
   activity ActivityEntry[]
   sessions Session[]

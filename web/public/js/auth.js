@@ -34,9 +34,10 @@
     return { ...(data || {}), blob, ok: res.ok && (body ? !!(data && data.saved) : !!blob), status: res.status };
   }
 
-  async function login(phone, pin) {
-    const r = await api('auth/login', { phone, pin }); if (!r.ok) return r;
-    const last = read(); save({ phone: r.phone, name: r.name, fails: 0 }); await setPin(pin); // the same PIN opens the app on this device
+  // next: the owner's own PIN, sent together with a temporary one. Without it, a temporary PIN only gets { temporary: true }.
+  async function login(phone, pin, next) {
+    const r = await api('auth/login', { phone, pin, next }); if (!r.ok || r.temporary) return r;
+    const last = read(); save({ phone: r.phone, name: r.name, fails: 0 }); await setPin(next || pin); // the same PIN opens the app on this device
     return { ...r, other: !!last && last.phone !== r.phone };
   }
 

@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { db } from "@/lib/db";
 import { forgetAttempts, phoneLimit } from "./attempts";
-import { hashPin } from "./pin";
 import { endSessions, hashToken, newToken } from "./session";
 
 export function appUrl() {
@@ -25,7 +24,7 @@ export async function findReset(token: string) {
 export async function useReset(id: string, userId: string, pin: string) {
   const claimed = await db().pinReset.updateMany({ where: { id, usedAt: null }, data: { usedAt: new Date() } });
   if (!claimed.count) return false;
-  const user = await db().user.update({ where: { id: userId }, data: { pinHash: await hashPin(pin) } });
+  const user = await db().user.update({ where: { id: userId }, data: { pin, pinTemporary: false } });
   await forgetAttempts([phoneLimit(user.phone)]); // unlocks the number
   await db().pinReset.updateMany({ where: { userId, usedAt: null }, data: { usedAt: new Date() } }); // older links stop working
   await endSessions({ userId });

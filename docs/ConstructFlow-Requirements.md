@@ -6,7 +6,7 @@ Construction Site Management and Financial Tracking (Progressive Web App)
 |---|---|
 | Product | ConstructFlow – construction site management and financial tracking |
 | Document | Software requirements and functional specification |
-| Version | 2.32 – covers the working prototype including Changes 1–73, and login, security, records, sync, photos, documents, alerts and backups of the production app |
+| Version | 2.33 – covers the working prototype including Changes 1–73, and login, security, records, sync, photos, documents, alerts and backups of the production app |
 | Date | 25 December 2026 |
 | Live prototype | https://construction-site-management-two.vercel.app |
 | Source code | https://github.com/iamsatheeshsn/construction-site-management |
@@ -457,7 +457,7 @@ These rules apply to the production app and were built in step 2 of the build pl
 - **SEC-1** The owner logs in with a phone number (10-digit Indian mobile, with or without +91) and a 4-digit PIN. Every server address needs this login, except the login itself, PIN reset and a health check.
 - **SEC-2** A device stays logged in for 60 days after its last use.
 - **SEC-3** After 5 wrong PINs from one place, login from there is blocked for 15 minutes. After 10 wrong PINs in a row from anywhere, the number is locked for 30 days, or until a new PIN is chosen.
-- **SEC-4** A forgotten PIN is replaced through a link that works once, for 30 minutes. All devices must then log in again. How the link is sent (SMS, WhatsApp or email) is chosen with the hosting.
+- **SEC-4** A forgotten PIN is replaced through a link that works once, for 30 minutes, or with a new temporary PIN set on the server. All devices must then log in again. How the link is sent (SMS, WhatsApp or email) is chosen with the hosting.
 - **SEC-5** The same PIN opens the app on the device, also without internet. The owner can turn on fingerprint or face unlock where the device supports it. Easy PINs, such as 1234 or the first or last four digits of the phone number, are refused.
 - **SEC-6** After 5 wrong PINs on the lock screen, the phone number and PIN are needed, which requires internet.
 - **SEC-7** The app locks after 5 minutes in the background. The open screen, including a half-filled form, is still there after unlocking.
@@ -465,6 +465,8 @@ These rules apply to the production app and were built in step 2 of the build pl
 - **SEC-9** Changing the PIN logs out all other devices. After a phone is lost, the PIN should be changed as well. Logging out removes the records kept on that device.
 - **SEC-10** The menu (☰) button on Home is shown again and opens the Menu screen, which includes Settings. This replaces the hidden menu in FR-1.2.
 - **SEC-11** In every form, an error message is shown under the field it is about, and that field is marked in red. All empty required fields are marked at once. The page stays where it is unless the field cannot be seen, and the message goes away when the field is changed.
+- **SEC-12** The first PIN is temporary. The app asks for the owner's own PIN at the first login, and nothing opens before it is chosen. The owner's own PIN must be different from the temporary one.
+- **SEC-13** The PIN is kept as a readable number in the users table of the database, as the owner decided on 25 December 2026. Whoever can open the database can read the PIN and log in, so the database and its copies must stay private. Backups made by the app do not contain the PIN.
 
 ### 10.2 Records and sync (production app)
 
